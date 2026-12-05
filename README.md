@@ -1,32 +1,19 @@
 # Bússola Pages
 
-Painel estático e somente leitura para GitHub Pages. O site não usa Worker, banco de dados ou servidor próprio. O token de acesso fica apenas na memória da aba e é removido ao sair ou fechar a página.
+Interface estática publicada no GitHub Pages. O login OAuth e a leitura privada do PERSONAL-OS são feitos pelo Worker `bussola.projetoalyson.workers.dev`; nenhum segredo é armazenado neste repositório público.
 
-## Configuração
+## Segurança e privacidade
 
-1. Registre uma GitHub App com permissões de repositório Contents: Read-only e Metadata: Read-only.
-2. Ative Device Flow nas configurações da GitHub App. O fluxo de dispositivo é o modo sem Client Secret deste site estático; confira o nome da App na página do GitHub antes de autorizar cada sessão.
-3. Instale a App somente nos repositórios que devem ser consultados.
-4. Copie o Client ID público da App para githubAppClientId em config.js.
-5. Em Settings → Pages, selecione GitHub Actions como fonte de publicação.
-6. A cada sessão, entre com GitHub, informe owner/repository ou o link HTTPS do repositório e carregue o painel.
+- O site abre a autenticação do GitHub em uma janela separada. O Worker valida `state` e PKCE, troca o código usando o segredo armazenado no Cloudflare e envia o token à aba por `postMessage`, limitado à origem exata deste GitHub Pages.
+- O token permanece somente na memória da aba. Não é salvo em `localStorage`, `sessionStorage`, cookies, URLs ou logs; recarregar/fechar a aba encerra a sessão local.
+- O Worker aceita apenas a conta GitHub Althp, o repositório `Althp/PERSONAL-OS` e respostas de leitura. Ele devolve ao site uma projeção resumida e validada do painel; não altera arquivos.
+- O botão Sair tenta revogar o token no GitHub e sempre remove o token e o painel da aba.
+- As permissões da GitHub App continuam somente leitura e sua instalação permanece limitada aos repositórios selecionados.
 
-Não coloque Client Secret, chave privada, token de usuário ou dados pessoais nos arquivos deste projeto. O Client ID é identificador público, não um segredo. Nunca salve o token em localStorage, sessionStorage, URL ou logs.
+## Publicação
 
-## Fonte lida
+O GitHub Actions executa `npm test` e verificações de sintaxe, depois publica os arquivos estáticos. O endpoint permitido pelo Worker é fixado em `https://althp.github.io`.
 
-O app consulta somente:
+## Desenvolvimento
 
-- VERSION
-- estado/PAINEL_CACHE.json
-- a árvore do commit que contém esses arquivos, para validar as referências de integridade
-
-As leituras são fixadas ao mesmo commit e usam apenas requisições HTTP GET. O repositório informado precisa conter um cache do dia atual e os hashes centrais correspondentes. Nenhum arquivo é criado, atualizado ou removido.
-
-## Desenvolvimento e testes
-
-Requer Node.js 22 ou superior. Execute npm test para os testes locais do parser de repositório.
-
-## Privacidade
-
-O código deste repositório é público e não contém os dados dos repositórios consultados. O site pode exibir conteúdo privado na tela enquanto a sessão está aberta; fechar ou recarregar a página remove o token da memória. A GitHub App precisa estar instalada no repositório privado e ter somente permissões de leitura.
+Requer Node.js 22 ou superior. Execute `npm test` para validar o parser de repositório e a allowlist do painel.

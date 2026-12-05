@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f7f6">
   <meta name="description" content="Painel pessoal estático, somente leitura, hospedado no GitHub Pages.">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://github.com https://api.github.com; base-uri 'none'; form-action 'self' https://github.com; frame-ancestors 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://bussola.projetoalyson.workers.dev; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'">
   <title>Bússola · Painel pessoal</title>
   <link rel="stylesheet" href="styles.css">
   <script src="config.js"></script>
@@ -42,13 +42,11 @@
             placeholder="https://github.com/owner/repository" required>
           <button class="button primary" id="load-button" type="submit" disabled>Carregar painel</button>
         </div>
-        <p class="hint">O repositório precisa estar público ou autorizado para a GitHub App de leitura.</p>
+        <p class="hint">Este painel lê Althp/PERSONAL-OS. A conta e a GitHub App precisam ter acesso de leitura.</p>
       </form>
       <div id="device-box" class="device-box" hidden>
-        <p id="device-instructions">No GitHub, confira o nome da App antes de autorizar:</p>
-        <p class="device-code" id="device-code"></p>
-        <a id="device-link" href="https://github.com/login/device" target="_blank" rel="noopener noreferrer">Abrir github.com/login/device</a>
-        <p class="hint">O código expira. Não envie esse código para ninguém.</p>
+        <p id="device-instructions">Conclua a autorização na janela do GitHub que foi aberta.</p>
+        <p class="hint">A janela deve mostrar a App BussolaAlyson e permissões somente de leitura. O token fica apenas na memória desta aba.</p>
       </div>
       <p id="message" class="message" role="status" aria-live="polite"></p>
     </section>
@@ -73,7 +71,7 @@
         <article class="panel">
           <p class="eyebrow">FINANÇAS</p><h3>Fechamento</h3>
           <p class="finance-line" id="finance-status"></p>
-          <p class="muted" id="finance-note">Este painel mostra somente os campos existentes no repositório escolhido.</p>
+          <p class="muted" id="finance-note">São exibidos apenas os dados resumidos devolvidos pelo Worker.</p>
         </article>
         <article class="panel">
           <p class="eyebrow">ESTUDO</p><h3>Reflexão</h3>

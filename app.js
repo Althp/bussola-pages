@@ -1,12 +1,15 @@
-import { normalizeRepository, decodeGitHubContent, validateCache, summarizeCache } from "./src/app-core.js";
+import { normalizePanelRepository } from "./src/app-core.js";
 
-const CLIENT_ID = window.BUSSOLA_CONFIG?.githubAppClientId || "";
-const DEVICE_CODE_URL = "https://github.com/login/device/code";
-const TOKEN_URL = "https://github.com/login/oauth/access_token";
-const API = "https://api.github.com";
+const API_ORIGIN = new URL(window.BUSSOLA_CONFIG?.apiOrigin || "https://bussola.projetoalyson.workers.dev").origin;
+const API = API_ORIGIN + "/api";
+const AUTH_MESSAGE = "bussola-pages-auth";
 const el = (selector) => document.querySelector(selector);
 let accessToken = "";
-let polling = false;
+let login = "";
+let expiresAt = 0;
+let popup = null;
+let popupTimer = 0;
+let loginTimeout = 0;
 
 function setMessage(message, kind = "") {
   const box = el("#message");
@@ -27,16 +30,24 @@ function clearDashboard() {
   el("#source-meta").textContent = "";
 }
 
-function clearSession(message = "Sessão encerrada.") {
+function stopPopupWatch() {
+  window.clearInterval(popupTimer);
+  window.clearTimeout(loginTimeout);
+  popupTimer = 0;
+  loginTimeout = 0;
+  popup = null;
+}
+
+function setUnauthenticated(message = "Sessão encerrada.") {
   accessToken = "";
-  polling = false;
+  login = "";
+  expiresAt = 0;
+  stopPopupWatch();
   el("#login-button").textContent = "Entrar com GitHub";
   el("#login-button").disabled = false;
   el("#load-button").disabled = true;
   el("#auth-state").textContent = message;
   el("#device-box").hidden = true;
-  el("#device-code").textContent = "";
-  el("#repo-input").value = "";
   clearDashboard();
 }
 
@@ -65,205 +76,190 @@ function renderList(target, items, empty, formatter) {
   empty.hidden = rows.length > 0;
 }
 
-function renderPanel(cache, commit, repository) {
-  const panel = summarizeCache(cache);
+function renderPanel(payload, repository) {
+  const data = payload.data;
+  const meta = payload.meta;
+  if (!data || !meta) throw new Error("O Worker retornou um painel incompleto.");
+
   clearDashboard();
   el("#dashboard").hidden = false;
   el("#panel-title").textContent = repository;
-  el("#source-meta").textContent = "Versão " + panel.version + " · " + panel.date + " · commit " + commit.slice(0, 8);
-  addMetric("INGLÊS", panel.english.minutes + " / " + panel.english.goal + " min",
-    panel.english.remaining + " min restantes");
-  addMetric("TAREFAS ATIVAS", panel.tasks.active == null ? "—" : String(panel.tasks.active),
-    panel.tasks.mandatory_overdue == null ? "Atrasos indisponíveis" : panel.tasks.mandatory_overdue + " atrasadas");
-  addMetric("CARREIRA", panel.career.active == null ? "—" : String(panel.career.active),
-    panel.career.saved_opportunities.saved_count + " oportunidades salvas");
-  addMetric("AGENDA", String(panel.events.length), "eventos registrados no cache");
-  renderList(el("#focus-list"), panel.focus, el("#focus-empty"), (item) => item);
-  renderList(el("#events-list"), panel.events, el("#events-empty"),
-    (item) => [item[0], item[1]].filter(Boolean).join(" · "));
-  const finance = panel.finance;
+  el("#source-meta").textContent = `Versão ${meta.version || "—"} · ${meta.date || "—"} · commit ${(meta.commit || "").slice(0, 8)}`;
+
+  const english = data.english || {};
+  const career = data.career || {};
+  const events = data.agenda?.events || [];
+  const finance = data.finance || {};
+  const saved = career.saved_opportunities || {};
+  addMetric("INGLÊS", `${english.minutes ?? "—"} / ${english.goal ?? "—"} min`, `${english.remaining ?? "—"} min restantes`);
+  addMetric("TAREFAS ATIVAS", career.active == null && data.tasks?.active == null ? "—" : String(data.tasks?.active ?? "—"),
+    data.tasks?.overdue == null ? "Atrasos indisponíveis" : `${data.tasks.overdue} atrasadas`);
+  addMetric("CARREIRA", career.active == null ? "—" : String(career.active), `${saved.saved_count ?? 0} oportunidades salvas`);
+  addMetric("AGENDA", String(events.length), "eventos registrados no cache");
+
+  renderList(el("#focus-list"), data.focus, el("#focus-empty"), (item) => item);
+  renderList(el("#events-list"), events, el("#events-empty"), (item) => [item.date, item.title].filter(Boolean).join(" · "));
   el("#finance-status").textContent =
     "Último fechamento: " + (finance.last_closed || "não informado") +
     " · Hoje: " + (finance.current_day_status || "em andamento") +
-    " · Dias anteriores pendentes: " + finance.pending_previous_days.length;
-  el("#verse-text").textContent = panel.verse.text || "Sem trecho registrado.";
-  el("#verse-source").textContent = [panel.verse.reference, panel.verse.translation].filter(Boolean).join(" · ");
+    " · Dias anteriores pendentes: " + (finance.pending_previous_days ?? "—");
+  el("#verse-text").textContent = data.verse?.text || "Sem trecho registrado.";
+  el("#verse-source").textContent = [data.verse?.reference, data.verse?.translation].filter(Boolean).join(" · ");
 }
 
-async function postForm(url, values) {
-  const body = new URLSearchParams(values);
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" },
-    body,
-    cache: "no-store",
-    credentials: "omit"
-  });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error("O GitHub não aceitou a solicitação de autenticação.");
-  return payload;
+function makeNonce() {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
-async function beginDeviceFlow() {
-  if (!CLIENT_ID || CLIENT_ID === "SET_PUBLIC_GITHUB_APP_CLIENT_ID") {
-    setMessage("Configure o Client ID público da GitHub App no arquivo config.js.", "error");
+function beginLogin() {
+  if (accessToken) {
+    void logout();
     return;
   }
-  if (polling) return;
-  polling = true;
+  const nonce = makeNonce();
+  const authUrl = new URL(API + "/auth/start");
+  authUrl.searchParams.set("client", "pages");
+  authUrl.searchParams.set("nonce", nonce);
+  popup = window.open(authUrl.toString(), "bussola-github-auth", "popup,width=560,height=720");
+  if (!popup) {
+    setMessage("O navegador bloqueou a janela de autenticação. Permita pop-ups para este site e tente novamente.", "error");
+    return;
+  }
+
   el("#login-button").disabled = true;
   el("#auth-state").textContent = "Aguardando autorização no GitHub…";
-  setMessage("A autorização do GitHub será aberta em uma nova etapa.");
-  try {
-    const result = await postForm(DEVICE_CODE_URL, { client_id: CLIENT_ID });
-    if (!result.device_code || !result.user_code || !Number.isFinite(result.expires_in)) {
-      throw new Error("O GitHub retornou uma resposta de autorização incompleta.");
-    }
-    el("#device-code").textContent = result.user_code;
-    el("#device-box").hidden = false;
-    el("#device-link").href = result.verification_uri || "https://github.com/login/device";
-    await pollForToken(result);
-  } catch (error) {
-    setMessage(error.message || "Não foi possível iniciar o login.", "error");
-    polling = false;
+  el("#device-box").hidden = false;
+  setMessage("Confira o nome da App e autorize a leitura no GitHub.");
+
+  const onMessage = (event) => {
+    if (event.origin !== API_ORIGIN || event.source !== popup) return;
+    const message = event.data;
+    if (!message || message.type !== AUTH_MESSAGE || message.nonce !== nonce) return;
+    window.removeEventListener("message", onMessage);
+    stopPopupWatch();
     el("#login-button").disabled = false;
-    el("#auth-state").textContent = "Login não concluído.";
-  }
+
+    if (message.status !== "authorized" || typeof message.access_token !== "string" || !message.access_token.startsWith("ghu_") || message.login?.toLowerCase() !== "althp") {
+      el("#auth-state").textContent = "Login não concluído.";
+      el("#device-box").hidden = true;
+      setMessage(message.status === "denied" ? "A autorização foi recusada ou a conta não é a autorizada." : "O GitHub não concluiu a autorização. Tente novamente.", "error");
+      return;
+    }
+
+    accessToken = message.access_token;
+    login = message.login;
+    expiresAt = Number(message.expires_at) || 0;
+    el("#login-button").textContent = "Sair de " + login;
+    el("#load-button").disabled = false;
+    el("#device-box").hidden = true;
+    el("#auth-state").textContent = "Conectado como " + login + " · sessão mantida só nesta aba";
+    setMessage("Login concluído. Informe o link do repositório autorizado.", "success");
+  };
+
+  window.addEventListener("message", onMessage);
+  popupTimer = window.setInterval(() => {
+    if (popup?.closed) {
+      window.removeEventListener("message", onMessage);
+      stopPopupWatch();
+      el("#login-button").disabled = false;
+      el("#auth-state").textContent = "Login não concluído.";
+      el("#device-box").hidden = true;
+      setMessage("A janela do GitHub foi fechada antes da conclusão.", "error");
+    }
+  }, 500);
+  loginTimeout = window.setTimeout(() => {
+    window.removeEventListener("message", onMessage);
+    stopPopupWatch();
+    el("#login-button").disabled = false;
+    el("#auth-state").textContent = "Login expirado.";
+    el("#device-box").hidden = true;
+    setMessage("A autorização expirou. Inicie o login novamente.", "error");
+  }, 15 * 60 * 1000);
 }
 
-async function pollForToken(device) {
-  const deadline = Date.now() + device.expires_in * 1000;
-  let interval = Math.max(5, Number(device.interval) || 5);
-  while (polling && Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, interval * 1000));
-    if (!polling) return;
-    let response;
-    try {
-      response = await postForm(TOKEN_URL, {
-        client_id: CLIENT_ID,
-        device_code: device.device_code,
-        grant_type: "urn:ietf:params:oauth:grant-type:device_code"
-      });
-    } catch {
-      setMessage("Falha ao consultar a autorização. Verifique a conexão e tente novamente.", "error");
-      break;
-    }
-    if (response.access_token && response.access_token.startsWith("ghu_")) {
-      try {
-        accessToken = response.access_token;
-        polling = false;
-        el("#device-box").hidden = true;
-        el("#device-code").textContent = "";
-        const user = await githubGet("/user");
-        el("#login-button").textContent = "Sair de " + user.login;
-        el("#login-button").disabled = false;
-        el("#load-button").disabled = false;
-        el("#auth-state").textContent = "Conectado como " + user.login + " · token mantido só nesta aba";
-        setMessage("Login concluído. Informe o repositório que deseja consultar.", "success");
-        return;
-      } catch {
-        clearSession("Não foi possível validar a conta GitHub.");
-        setMessage("A sessão não foi validada. Confira a configuração da GitHub App.", "error");
-        return;
-      }
-    }
-    if (response.error === "authorization_pending") continue;
-    if (response.error === "slow_down") { interval += 5; continue; }
-    if (response.error === "access_denied") {
-      setMessage("A autorização foi recusada no GitHub.", "error");
-      break;
-    }
-    if (response.error === "expired_token") {
-      setMessage("O código expirou. Inicie o login novamente.", "error");
-      break;
-    }
-    setMessage("O GitHub não concluiu a autorização. Tente iniciar o login novamente.", "error");
-    break;
-  }
-  polling = false;
-  el("#login-button").disabled = false;
-  el("#auth-state").textContent = "Login não concluído.";
-  el("#device-box").hidden = true;
-  el("#device-code").textContent = "";
-}
-
-async function githubGet(path) {
+async function apiGet(path) {
   const response = await fetch(API + path, {
     method: "GET",
-    headers: {
-      Accept: "application/vnd.github+json",
-      Authorization: "Bearer " + accessToken,
-      "X-GitHub-Api-Version": "2022-11-28"
-    },
+    headers: { Accept: "application/json", Authorization: "Bearer " + accessToken },
     cache: "no-store",
     credentials: "omit"
   });
-  if (!response.ok) {
-    if (response.status === 401) clearSession("A sessão do GitHub expirou. Entre novamente.");
-    if (response.status === 403 || response.status === 404) {
-      throw new Error("Sem acesso de leitura ao recurso. Confira se a GitHub App está instalada no repositório.");
-    }
-    throw new Error("O GitHub não conseguiu fornecer os dados solicitados.");
-  }
-  return response.json();
+  const body = await response.json().catch(() => ({}));
+  return { response, body };
 }
 
-async function readRepository(input) {
-  if (!accessToken) throw new Error("Entre com GitHub antes de carregar o repositório.");
-  const repository = normalizeRepository(input);
-  const meta = await githubGet("/repos/" + encodeURIComponent(repository.owner) + "/" + encodeURIComponent(repository.repo));
-  if (!meta || typeof meta.default_branch !== "string" || !meta.default_branch) {
-    throw new Error("Não foi possível identificar a branch padrão do repositório.");
+async function logout() {
+  const token = accessToken;
+  el("#login-button").disabled = true;
+  setMessage("Encerrando a sessão e limpando o painel…");
+  try {
+    const response = await fetch(API + "/auth/logout", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + token },
+      cache: "no-store",
+      credentials: "omit"
+    });
+    if (!response.ok) throw new Error("logout_failed");
+    setUnauthenticated("Sessão encerrada.");
+    setMessage("Token revogado no GitHub e painel limpo.", "success");
+  } catch {
+    setUnauthenticated("Sessão local encerrada.");
+    setMessage("Token removido desta aba. Não foi possível confirmar a revogação no GitHub.", "error");
   }
-  const commits = await githubGet("/repos/" + encodeURIComponent(repository.owner) + "/" +
-    encodeURIComponent(repository.repo) + "/commits?sha=" + encodeURIComponent(meta.default_branch) + "&per_page=1");
-  const commit = commits?.[0]?.sha;
-  if (!/^[a-f0-9]{40}$/i.test(commit || "")) throw new Error("Não foi possível fixar a leitura em um commit.");
-  const base = "/repos/" + encodeURIComponent(repository.owner) + "/" + encodeURIComponent(repository.repo);
-  const [cacheFile, versionFile, tree] = await Promise.all([
-    githubGet(base + "/contents/estado/PAINEL_CACHE.json?ref=" + commit),
-    githubGet(base + "/contents/VERSION?ref=" + commit),
-    githubGet(base + "/git/trees/" + commit + "?recursive=1")
-  ]);
-  let cache;
-  try { cache = JSON.parse(decodeGitHubContent(cacheFile)); }
-  catch { throw new Error("O arquivo do painel não contém JSON válido."); }
-  const version = decodeGitHubContent(versionFile);
-  validateCache(cache, version, tree);
-  return { cache, commit, repository: meta.full_name || repository.fullName };
 }
 
-el("#login-button").addEventListener("click", () => {
-  if (accessToken) clearSession("Sessão encerrada. Entre novamente para consultar outro repositório.");
-  else beginDeviceFlow();
-});
+el("#login-button").addEventListener("click", beginLogin);
 
 el("#repo-form").addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (!accessToken) {
+    setMessage("Entre com GitHub antes de carregar o repositório.", "error");
+    return;
+  }
+  let repository;
+  try { repository = normalizePanelRepository(el("#repo-input").value); }
+  catch (error) { setMessage(error.message, "error"); return; }
+
   el("#load-button").disabled = true;
-  setMessage("Validando o repositório e o cache…");
+  setMessage("Validando acesso e integridade do painel…");
   clearDashboard();
   try {
-    const result = await readRepository(el("#repo-input").value);
-    renderPanel(result.cache, result.commit, result.repository);
+    if (expiresAt && Date.now() >= expiresAt) throw new Error("A sessão do GitHub expirou. Entre novamente.");
+    const query = new URLSearchParams({ repository });
+    const { response, body } = await apiGet("/panel?" + query);
+    if (response.status === 401) {
+      setUnauthenticated("A sessão do GitHub expirou. Entre novamente.");
+      throw new Error("Entre novamente com GitHub para continuar.");
+    }
+    if (body.state === "stale") throw new Error("O cache do repositório está desatualizado ou inconsistente. Atualize o PERSONAL-OS e tente novamente.");
+    if (!response.ok || body.state !== "ready") {
+      if (body.error === "repository_unavailable") throw new Error("A conta ou a GitHub App não tem acesso de leitura a esse repositório.");
+      throw new Error("O Worker não conseguiu validar o painel. Tente novamente mais tarde.");
+    }
+    renderPanel(body, repository);
     setMessage("Leitura concluída. Nenhum arquivo foi alterado.", "success");
   } catch (error) {
-    setMessage(error.message || "Não foi possível carregar este repositório.", "error");
+    setMessage(error.message || "Não foi possível carregar o painel.", "error");
   } finally {
     el("#load-button").disabled = !accessToken;
   }
 });
 
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden && polling) {
-    polling = false;
-    el("#login-button").disabled = false;
-    el("#auth-state").textContent = "Login pausado. Inicie novamente quando voltar.";
-    el("#device-box").hidden = true;
-    el("#device-code").textContent = "";
+  if (document.hidden) {
+    clearDashboard();
+    if (accessToken) setMessage("Painel ocultado enquanto esta aba está em segundo plano.");
+  } else if (accessToken && el("#repo-input").value.trim()) {
+    el("#repo-form").requestSubmit();
   }
 });
-window.addEventListener("pagehide", () => clearSession("Dados removidos ao sair."));
-window.addEventListener("pageshow", (event) => {
-  if (event.persisted) clearSession("Entre com GitHub para começar.");
+
+window.addEventListener("pagehide", () => {
+  accessToken = "";
+  login = "";
+  expiresAt = 0;
+  clearDashboard();
 });
