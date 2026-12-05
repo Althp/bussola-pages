@@ -49,3 +49,15 @@ test("service worker mantém cache limitado ao shell estático e não atende API
   assert.match(sw,/SHELL_FILES\.some/);
   assert.doesNotMatch(sw,/localStorage|sessionStorage|Authorization|finance_summary/);
 });
+
+test("áreas do painel estão separadas em abas acessíveis sem IDs duplicados",()=>{
+  const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
+  const app=readFileSync(new URL("../app.js",import.meta.url),"utf8");
+  const tabs=[...html.matchAll(/<button[^>]+role="tab"[^>]+aria-controls="([^"]+)"[^>]*>([^<]+)</g)];
+  assert.deepEqual(tabs.map(([,target,label])=>[label.trim(),target]),[
+    ["Visão geral","overview-area"],["Finanças","finance-area"],["Inglês","english-area"],["Carreira","career-area"],["Rotina e agenda","routine-area"],["Sincronização","sync-area"]
+  ]);
+  const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(([,id])=>id);
+  assert.equal(new Set(ids).size,ids.length,"IDs HTML devem ser únicos");
+  assert.match(app,/ArrowRight/);assert.match(app,/ArrowLeft/);assert.match(app,/perPage=50/);assert.match(app,/Buscar nesta lista/);
+});

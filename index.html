@@ -68,48 +68,41 @@
         </div>
       </div>
       <div class="metrics" id="metrics"></div>
-      <nav class="area-nav" aria-label="Ir para uma área do painel">
-        <a href="#finance-area">Finanças</a>
-        <a href="#english-area">Inglês</a>
-        <a href="#career-area">Carreira</a>
+      <nav id="area-tabs" class="area-tabs" role="tablist" aria-label="Áreas do painel">
+        <button id="tab-overview" class="area-tab" type="button" role="tab" aria-selected="true" aria-controls="overview-area">Visão geral</button>
+        <button id="tab-finance" class="area-tab" type="button" role="tab" aria-selected="false" aria-controls="finance-area" tabindex="-1">Finanças</button>
+        <button id="tab-english" class="area-tab" type="button" role="tab" aria-selected="false" aria-controls="english-area" tabindex="-1">Inglês</button>
+        <button id="tab-career" class="area-tab" type="button" role="tab" aria-selected="false" aria-controls="career-area" tabindex="-1">Carreira</button>
+        <button id="tab-routine" class="area-tab" type="button" role="tab" aria-selected="false" aria-controls="routine-area" tabindex="-1">Rotina e agenda</button>
+        <button id="tab-sync" class="area-tab" type="button" role="tab" aria-selected="false" aria-controls="sync-area" tabindex="-1">Sincronização</button>
       </nav>
-      <div class="lower-grid">
-        <article class="panel">
-          <p class="eyebrow">PRIORIDADES</p><h3>Foco do dia</h3>
-          <ul id="focus-list" class="list"></ul>
-          <p id="focus-empty" class="muted" hidden>Sem prioridades registradas.</p>
-        </article>
-        <article class="panel">
-          <p class="eyebrow">AGENDA</p><h3>Próximos eventos</h3>
-          <ul id="events-list" class="list"></ul>
-          <p id="events-empty" class="muted" hidden>Sem eventos registrados.</p>
-        </article>
-        <article class="panel">
-          <p class="eyebrow">FINANÇAS</p><h3>Fechamento</h3>
-          <p class="finance-line" id="finance-status"></p>
-          <p class="muted" id="finance-note">São exibidos apenas os dados resumidos devolvidos pelo Worker.</p>
-        </article>
-        <article class="panel">
-          <p class="eyebrow">ESTUDO</p><h3>Reflexão</h3>
-          <p id="verse-text" class="verse"></p>
-          <p id="verse-source" class="muted"></p>
-        </article>
-      </div>
-      <div class="detail-grid">
-        <section id="finance-area" class="panel detail-panel" aria-labelledby="finance-title">
-          <div class="detail-heading"><div><p class="eyebrow">FINANÇAS</p><h3 id="finance-title">Visão financeira detalhada</h3></div><span id="finance-state" class="badge">AGUARDANDO DADOS</span></div>
+      <section id="overview-area" class="tab-panel" role="tabpanel" aria-labelledby="tab-overview" tabindex="0">
+        <article class="panel overview-note"><p class="eyebrow">RESUMO DO PAINEL</p><h3>Suas áreas em um só lugar</h3><p class="muted">Use as abas para consultar Finanças, Inglês, Carreira e sua rotina. O horário acima indica a última leitura concluída.</p></article>
+      </section>
+      <section id="finance-area" class="panel detail-panel tab-panel" role="tabpanel" aria-labelledby="tab-finance" tabindex="0" hidden>
+          <div class="detail-heading"><div><p class="eyebrow">FINANÇAS</p><h3 id="finance-title">Visão financeira detalhada</h3></div><div class="finance-heading-tools"><label class="sr-only" for="finance-month-select">Competência financeira</label><select id="finance-month-select" disabled aria-label="Competência financeira"><option value="">Carregando competências…</option></select><span id="finance-state" class="badge">AGUARDANDO DADOS</span></div></div>
           <p id="finance-meta" class="muted"></p>
           <div id="finance-details" class="detail-content"></div>
-        </section>
-        <section id="english-area" class="panel detail-panel" aria-labelledby="english-title">
+      </section>
+      <section id="english-area" class="panel detail-panel tab-panel" role="tabpanel" aria-labelledby="tab-english" tabindex="0" hidden>
           <div class="detail-heading"><div><p class="eyebrow">INGLÊS</p><h3 id="english-title">Progresso e rotina de estudo</h3></div><span id="english-source-state" class="badge">CACHE VERIFICADO</span></div>
           <div id="english-details" class="detail-content"></div>
-        </section>
-        <section id="career-area" class="panel detail-panel" aria-labelledby="career-title">
+      </section>
+      <section id="career-area" class="panel detail-panel tab-panel" role="tabpanel" aria-labelledby="tab-career" tabindex="0" hidden>
           <div class="detail-heading"><div><p class="eyebrow">CARREIRA</p><h3 id="career-title">Oportunidades e candidaturas</h3></div><span id="career-source-state" class="badge">CACHE VERIFICADO</span></div>
           <div id="career-details" class="detail-content"></div>
-        </section>
-      </div>
+      </section>
+      <section id="routine-area" class="tab-panel" role="tabpanel" aria-labelledby="tab-routine" tabindex="0" hidden>
+        <div class="lower-grid">
+          <article class="panel"><p class="eyebrow">PRIORIDADES</p><h3>Foco do dia</h3><ul id="focus-list" class="list"></ul><p id="focus-empty" class="muted" hidden>Sem prioridades registradas.</p></article>
+          <article class="panel"><p class="eyebrow">AGENDA</p><h3>Próximos eventos</h3><ul id="events-list" class="list"></ul><p id="events-empty" class="muted" hidden>Sem eventos registrados.</p></article>
+          <article class="panel"><p class="eyebrow">FINANÇAS</p><h3>Fechamento</h3><p class="finance-line" id="finance-status"></p><p class="muted">São exibidos apenas dados resumidos devolvidos pelo Worker.</p></article>
+          <article class="panel"><p class="eyebrow">ESTUDO</p><h3>Reflexão</h3><p id="verse-text" class="verse"></p><p id="verse-source" class="muted"></p></article>
+        </div>
+      </section>
+      <section id="sync-area" class="tab-panel" role="tabpanel" aria-labelledby="tab-sync" tabindex="0" hidden>
+        <div class="panel"><p class="eyebrow">INTEGRIDADE DAS FONTES</p><h3>Estado da sincronização</h3><div id="sync-details" class="sync-details"></div></div>
+      </section>
     </section>
 
     <footer>

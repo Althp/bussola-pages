@@ -11,6 +11,8 @@ let popup = null;
 let popupTimer = 0;
 let loginTimeout = 0;
 let installPrompt = null;
+let selectedFinanceMonth = "";
+let activeTabId = "tab-overview";
 
 function setMessage(message, kind = "") {
   const box = el("#message");
@@ -28,9 +30,12 @@ function clearDashboard() {
   el("#finance-status").textContent = "";
   el("#finance-state").textContent = "AGUARDANDO DADOS";
   el("#finance-meta").textContent = "";
+  el("#finance-month-select").replaceChildren();
+  el("#finance-month-select").disabled = true;
   el("#finance-details").replaceChildren();
   el("#english-details").replaceChildren();
   el("#career-details").replaceChildren();
+  el("#sync-details").replaceChildren();
   el("#english-source-state").textContent = "CACHE VERIFICADO";
   el("#career-source-state").textContent = "CACHE VERIFICADO";
   el("#last-read-at").textContent = "Última leitura: —";
@@ -156,6 +161,60 @@ function detailTable(rows, columns, emptyText = "Nenhum registro disponível.") 
   return outer;
 }
 
+function filteredTable(rows, columns, emptyText, filterSpecs = []) {
+  const block = document.createElement("div"); block.className = "table-tools";
+  const controls = document.createElement("div"); controls.className = "table-filters";
+  const search = document.createElement("input"); search.type = "search"; search.placeholder = "Buscar nesta lista"; search.setAttribute("aria-label", "Buscar nesta lista"); controls.append(search);
+  const selects = filterSpecs.map(spec => {
+    const select = document.createElement("select"); select.setAttribute("aria-label", spec.label);
+    const all = document.createElement("option"); all.value = ""; all.textContent = `Todos: ${spec.label.toLowerCase()}`; select.append(all);
+    const values = [...new Set((Array.isArray(rows)?rows:[]).map(spec.value).filter(value=>value!=null&&value!=="").map(String))].sort((a,b)=>a.localeCompare(b,"pt-BR"));
+    for(const value of values){const option=document.createElement("option");option.value=value;option.textContent=value;select.append(option);}
+    controls.append(select); return {spec,select};
+  });
+  const status = document.createElement("p"); status.className = "table-count muted";
+  const host = document.createElement("div");
+  const paging = document.createElement("div"); paging.className = "table-paging";
+  const pageText = document.createElement("span"); pageText.className = "muted";
+  const back = document.createElement("button"); back.className = "button secondary"; back.type = "button"; back.textContent = "Anterior";
+  const next = document.createElement("button"); next.className = "button secondary"; next.type = "button"; next.textContent = "Próxima";
+  paging.append(back,pageText,next); block.append(controls,status,host,paging);
+  let page=0; const perPage=50;
+  const update=()=>{
+    const source=Array.isArray(rows)?rows:[]; const query=search.value.trim().toLocaleLowerCase("pt-BR");
+    const filtered=source.filter(row=>{
+      if(query&&!columns.some(column=>String((typeof column.value==="function"?column.value(row):row?.[column.value])??"").toLocaleLowerCase("pt-BR").includes(query)))return false;
+      return selects.every(({spec,select})=>!select.value||String(spec.value(row))===select.value);
+    });
+    const pages=Math.max(1,Math.ceil(filtered.length/perPage)); page=Math.min(page,pages-1); const start=page*perPage;
+    host.replaceChildren(detailTable(filtered.slice(start,start+perPage),columns,emptyText));
+    status.textContent=`${filtered.length} de ${source.length} registros`;
+    pageText.textContent=`Página ${page+1} de ${pages}`; back.disabled=page===0; next.disabled=page>=pages-1; paging.hidden=filtered.length<=perPage;
+  };
+  search.addEventListener("input",()=>{page=0;update();});
+  for(const {select} of selects)select.addEventListener("change",()=>{page=0;update();});
+  back.addEventListener("click",()=>{page=Math.max(0,page-1);update();}); next.addEventListener("click",()=>{page++;update();});
+  update(); return block;
+}
+
+function selectArea(tabId, focus = false) {
+  activeTabId=tabId;
+  for(const tab of document.querySelectorAll("#area-tabs [role=tab]")){
+    const selected=tab.id===tabId;tab.setAttribute("aria-selected",String(selected));tab.tabIndex=selected?0:-1;
+    el("#"+tab.getAttribute("aria-controls")).hidden=!selected;
+  }
+  if(focus) el("#"+tabId)?.focus({preventScroll:true});
+}
+
+for(const tab of document.querySelectorAll("#area-tabs [role=tab]")){
+  tab.addEventListener("click",()=>selectArea(tab.id));
+  tab.addEventListener("keydown",event=>{
+    const tabs=[...document.querySelectorAll("#area-tabs [role=tab]")], index=tabs.indexOf(tab);
+    const next=event.key==="ArrowRight"?tabs[(index+1)%tabs.length]:event.key==="ArrowLeft"?tabs[(index-1+tabs.length)%tabs.length]:event.key==="Home"?tabs[0]:event.key==="End"?tabs.at(-1):null;
+    if(next){event.preventDefault();selectArea(next.id,true);}
+  });
+}
+
 function money(value, currency) {
   if (value == null || !/^[A-Z]{3}$/.test(currency || "")) return "—";
   try { return new Intl.NumberFormat("pt-BR", { style: "currency", currency }).format(value); }
@@ -172,16 +231,23 @@ function renderFinance(data) {
   target.replaceChildren();
   const states = { ready: "DADOS VERIFICADOS", partial: "DADOS PARCIAIS", not_authorized: "SEM ACESSO", unavailable: "INDISPONÍVEL" };
   el("#finance-state").textContent = states[finance.state] || "STATUS DESCONHECIDO";
+  const monthSelect=el("#finance-month-select");
+  const months=Array.isArray(finance.available_months)?finance.available_months:[];
+  monthSelect.replaceChildren();
+  for(const month of months){const option=document.createElement("option");option.value=month;option.textContent=month;monthSelect.append(option);}
+  if(finance.month&&!months.includes(finance.month)){const option=document.createElement("option");option.value=finance.month;option.textContent=finance.month;monthSelect.append(option);}
+  selectedFinanceMonth=finance.month||selectedFinanceMonth;
+  monthSelect.value=selectedFinanceMonth;
+  monthSelect.disabled=months.length<2;
   if (finance.state === "not_authorized" || finance.state === "unavailable" || !finance.state) {
     target.append(notice(finance.state === "not_authorized"
       ? "A fonte financeira não está autorizada para leitura nesta sessão."
       : "Não foi possível consultar a fonte financeira agora.", "warning"));
     return;
   }
-  el("#finance-meta").textContent = `Competência ${finance.month || "não informada"} · ${finance.counts?.transactions ?? "—"} lançamentos · limite de exibição ${finance.row_limit ?? 200} registros por lista`;
+  el("#finance-meta").textContent = `Competência ${finance.month || "não informada"} · ${finance.counts?.transactions ?? "—"} lançamentos · listas completas da fonte com páginas de 50 registros`;
   if (finance.central_reference_match === false) target.append(notice("A fonte financeira mudou desde o registro de integridade. O resumo detalhado foi mantido, mas os indicadores de fechamento não foram conciliados.", "warning"));
-  const limited = Object.entries(finance.counts || {}).filter(([,count]) => Number.isFinite(count) && count > (finance.row_limit || 200)).map(([key]) => key);
-  if (limited.length) target.append(notice(`Algumas listas atingiram o limite de ${finance.row_limit || 200} linhas: ${limited.join(", ")}.`, "warning"));
+  if (finance.truncated === true) target.append(notice("Uma ou mais listas foram limitadas pela origem. A consulta sinalizou a limitação.", "warning"));
   if (Array.isArray(finance.unavailable) && finance.unavailable.length) target.append(notice(`Seções que não puderam ser verificadas: ${finance.unavailable.join(", ")}.`, "warning"));
   if (Array.isArray(finance.warnings)) for (const warning of finance.warnings) target.append(notice(warning, "warning"));
 
@@ -211,21 +277,21 @@ function renderFinance(data) {
   detailBlock(target, "Saldos verificados por conta", detailTable(finance.balances, [
     { label: "Conta", value: "account" }, { label: "Saldo", value: r => money(r.amount, r.currency) }, { label: "Moeda", value: "currency" }, { label: "Data", value: "date" }, { label: "Horário", value: "time" },
   ]));
-  detailBlock(target, "Lançamentos do período", detailTable(finance.transactions, [
+  detailBlock(target, "Lançamentos do período", filteredTable(finance.transactions, [
     { label: "Data", value: "date" }, { label: "Tipo", value: r => prettyStatus(r.type) }, { label: "Categoria", value: "category" }, { label: "Origem", value: "from" }, { label: "Destino", value: "to" }, { label: "Valor", value: r => money(r.amount, r.currency) }, { label: "Status", value: r => prettyStatus(r.status) },
-  ], "Nenhum lançamento no período disponível."));
-  detailBlock(target, "Cartões", detailTable(finance.cards, [
+  ], "Nenhum lançamento no período disponível.", [{label:"mês",value:r=>r.date?.slice(0,7)},{label:"categoria",value:r=>r.category},{label:"status",value:r=>prettyStatus(r.status)}]));
+  detailBlock(target, "Cartões", filteredTable(finance.cards, [
     { label: "Cartão", value: "card" }, { label: "Limite", value: r => money(r.limit, r.currency) }, { label: "Disponível informado", value: r => money(r.available, r.currency) }, { label: "Status", value: r => prettyStatus(r.status) }, { label: "Referência", value: "date" },
-  ]));
-  detailBlock(target, "Compras no cartão", detailTable(finance.purchases, [
+  ], "Nenhum cartão disponível.", [{label:"status",value:r=>prettyStatus(r.status)}]));
+  detailBlock(target, "Compras no cartão", filteredTable(finance.purchases, [
     { label: "Cartão", value: "card" }, { label: "Data", value: "date" }, { label: "Categoria", value: "category" }, { label: "Valor", value: r => money(r.amount, r.currency) }, { label: "Parcelas", value: "installments" }, { label: "Origem", value: "origin" }, { label: "Status", value: r => prettyStatus(r.status) },
-  ]));
-  detailBlock(target, "Faturas", detailTable(finance.invoices, [
+  ], "Nenhuma compra de cartão disponível.", [{label:"cartão",value:r=>r.card},{label:"mês",value:r=>r.date?.slice(0,7)},{label:"categoria",value:r=>r.category},{label:"status",value:r=>prettyStatus(r.status)}]));
+  detailBlock(target, "Faturas", filteredTable(finance.invoices, [
     { label: "Cartão", value: "card" }, { label: "Competência", value: "month" }, { label: "Vencimento", value: "due" }, { label: "Total", value: r => money(r.total, r.currency) }, { label: "Status", value: r => prettyStatus(r.status) },
-  ]));
-  detailBlock(target, "Parcelas", detailTable(finance.installments, [
+  ], "Nenhuma fatura disponível.", [{label:"cartão",value:r=>r.card},{label:"mês",value:r=>r.month},{label:"status",value:r=>prettyStatus(r.status)}]));
+  detailBlock(target, "Parcelas", filteredTable(finance.installments, [
     { label: "Cartão", value: "card" }, { label: "Competência", value: "month" }, { label: "Vencimento", value: "due" }, { label: "Parcela", value: "number" }, { label: "Valor", value: r => money(r.amount, r.currency) }, { label: "Status", value: r => prettyStatus(r.status) },
-  ]));
+  ], "Nenhuma parcela disponível.", [{label:"cartão",value:r=>r.card},{label:"mês",value:r=>r.month},{label:"status",value:r=>prettyStatus(r.status)}]));
 }
 
 function renderEnglish(data, meta) {
@@ -261,12 +327,12 @@ function renderCareer(data, meta) {
   detailBlock(target, "Visão geral", detailMetrics([
     ["Oportunidades ativas", career.active], ["Empregadores distintos", career.distinct_employers], ["Em preparação", career.preparing_count], ["Entrevistas confirmadas", career.confirmed_interviews], ["Registros formais pendentes", career.formal_registrations_pending], ["Destinatários pendentes", career.application_recipients_pending],
   ]));
-  detailBlock(target, "Empresas acompanhadas", detailTable(career.companies, [
+  detailBlock(target, "Empresas acompanhadas", filteredTable(career.companies, [
     { label: "Empresa", value: "name" }, { label: "Situação registrada", value: r => prettyStatus(r.status) },
-  ], "A lista de empresas não está disponível no resumo atual."));
-  detailBlock(target, "Candidaturas em preparação", detailTable(career.preparing_companies, [
+  ], "A lista de empresas não está disponível no resumo atual.", [{label:"situação",value:r=>prettyStatus(r.status)}]));
+  detailBlock(target, "Candidaturas em preparação", filteredTable(career.preparing_companies, [
     { label: "Empresa", value: "name" }, { label: "Etapas", value: r => `${r.steps_done ?? "—"} / ${r.steps_total ?? "—"}` }, { label: "Currículo", value: "cv_version" }, { label: "Status", value: r => prettyStatus(r.status) },
-  ], "Nenhuma candidatura em preparação registrada."));
+  ], "Nenhuma candidatura em preparação registrada.", [{label:"situação",value:r=>prettyStatus(r.status)}]));
   const visa = career.visa_distribution || {};
   const saved = career.saved_opportunities || {};
   detailBlock(target, "Distribuição e oportunidades salvas", detailMetrics([
@@ -281,6 +347,39 @@ function renderCareer(data, meta) {
   if (career.landscaping_english_plan) detailBlock(target, "Plano de inglês para o trabalho", notice(career.landscaping_english_plan));
   const policy = document.createElement("p");policy.textContent=career.first_contact_policy || "Política de primeiro contato não informada.";detailBlock(target,"Política de primeiro contato",policy);
   target.append(notice("O painel mostra indicadores e status autorizados. Currículos e documentos pessoais não são copiados para o Pages."));
+}
+
+function renderEnglishHistory(history) {
+  const target=el("#english-details");
+  const state=history?.state;
+  if(state!=="ready"){
+    target.append(notice(state==="not_authorized"?"O histórico detalhado ainda não está autorizado. O resumo do painel continua disponível.":"Histórico detalhado indisponível nesta leitura; confira a aba Sincronização." ,"warning"));
+    return;
+  }
+  detailBlock(target,"Histórico consolidado",detailMetrics([
+    ["Sessões registradas",history.session_count], ["Minutos registrados",history.minutes_total==null?null:`${history.minutes_total} min`], ["Palavras para revisar",history.vocabulary_count], ["Revisões pendentes",history.due_count],
+  ]));
+  detailBlock(target,"Sessões recentes",filteredTable(history.sessions,[
+    {label:"Data",value:"date"},{label:"Sessão",value:"session"},{label:"Duração",value:r=>r.minutes==null?"Não informada":`${r.minutes} min`},{label:"Tema",value:"topic"},
+  ],"Nenhuma sessão registrada.",[{label:"mês",value:r=>r.date?.slice(0,7)}]));
+  detailBlock(target,"Vocabulário e revisão",filteredTable(history.vocabulary,[
+    {label:"Expressão",value:"expression"},{label:"Tradução",value:"translation"},{label:"Situação",value:r=>prettyStatus(r.status)},{label:"Próxima revisão",value:"next_review"},
+  ],"Nenhum item de vocabulário registrado.",[{label:"situação",value:r=>prettyStatus(r.status)}]));
+  if(history.unknown_duration_count)target.append(notice(`${history.unknown_duration_count} sessão(ões) não têm duração numérica no registro; o total não representa essas sessões.`,"warning"));
+  target.append(notice("O histórico mostra datas, temas, tempos registrados e vocabulário. Respostas, evidências e transcrições integrais não são enviados ao Pages."));
+}
+
+function renderSync(meta,data) {
+  const target=el("#sync-details");target.replaceChildren();
+  const states={head_matched:"Fonte conferida",head_changed:"Fonte atualizada desde o cache",registered_not_rechecked:"Registrada; não reconferida",not_authorized:"Sem acesso autorizado",unavailable:"Indisponível"};
+  const rows=[
+    ["PERSONAL-OS",meta.integrity==="central_hashes"?"Integridade conferida":"Verificação incompleta",meta.commit?.slice(0,8)||"—"],
+    ["Finanças",states[meta.source_checks?.financas?.state]||"Não verificada",data.finance_summary?.month||"—"],
+    ["Inglês",data.english_history?.state==="ready"?"Histórico sincronizado":states[meta.source_checks?.ingles?.state]||"Não verificada",`${data.english_history?.session_count??"—"} sessões`],
+    ["Carreira",states[meta.source_checks?.carreira?.state]||"Não verificada",`${data.career?.active??"—"} oportunidades ativas`],
+  ];
+  for(const [name,status,detail] of rows){const row=document.createElement("div");row.className="sync-row";const title=document.createElement("strong");title.textContent=name;const value=document.createElement("span");value.textContent=`${status} · ${detail}`;row.append(title,value);target.append(row);}
+  const read=document.createElement("p");read.className="muted";read.textContent=`Última leitura: ${meta.checked_at?new Intl.DateTimeFormat("pt-BR",{dateStyle:"short",timeStyle:"short"}).format(new Date(meta.checked_at)):"não informada"}. Atualize o painel para consultar as fontes novamente.`;target.append(read);
 }
 
 function renderPanel(payload, repository) {
@@ -315,6 +414,9 @@ function renderPanel(payload, repository) {
   renderFinance(data);
   renderEnglish(data, meta);
   renderCareer(data, meta);
+  renderEnglishHistory(data.english_history);
+  renderSync(meta,data);
+  selectArea(activeTabId);
   const checkedAt = meta.checked_at ? new Date(meta.checked_at) : new Date();
   el("#last-read-at").textContent = `Última leitura: ${Number.isNaN(checkedAt.valueOf()) ? "agora" : new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(checkedAt)}`;
 }
@@ -429,6 +531,10 @@ async function logout() {
 
 el("#login-button").addEventListener("click", beginLogin);
 el("#refresh-button").addEventListener("click", () => el("#repo-form").requestSubmit());
+el("#finance-month-select").addEventListener("change",event=>{
+  selectedFinanceMonth=event.currentTarget.value;
+  if(selectedFinanceMonth)el("#repo-form").requestSubmit();
+});
 el("#install-button").addEventListener("click", async () => {
   if (!installPrompt) return;
   await installPrompt.prompt();
@@ -470,6 +576,7 @@ el("#repo-form").addEventListener("submit", async (event) => {
   try {
     if (expiresAt && Date.now() >= expiresAt) throw new Error("A sessão do GitHub expirou. Entre novamente.");
     const query = new URLSearchParams({ repository });
+    if(selectedFinanceMonth)query.set("month",selectedFinanceMonth);
     const { response, body } = await apiGet("/panel?" + query);
     if (response.status === 401) {
       setUnauthenticated("A sessão do GitHub expirou. Entre novamente.");

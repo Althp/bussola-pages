@@ -14,10 +14,11 @@ Interface estática publicada no GitHub Pages. O login OAuth e a leitura privada
 
 ## Áreas do painel
 
-- **Finanças:** resumos por moeda, fechamento, saldos, lançamentos do período, cartões, compras, faturas e parcelas recebidos do Worker. As listas respeitam o limite de linhas informado na resposta.
-- **Inglês:** meta e minutos do dia, sessões, saldo, nível, próximo conteúdo e resumo do dia anterior. Aulas brutas não são copiadas para o Pages.
-- **Carreira:** oportunidades e empregadores acompanhados, preparação de candidaturas, entrevistas, distribuição por visto/localização, retornos e métricas de documentos. Currículos e documentos pessoais não são copiados para o Pages.
-- **Atualização:** o botão “Atualizar painel” repete a leitura autorizada e mostra o horário da última consulta.
+- **Finanças:** seletor de competência com todos os meses disponíveis, resumo por moeda, fechamento, saldos, lançamentos, cartões, compras, faturas e parcelas. Tabelas têm busca, filtros e paginação; a projeção não corta os resultados por uma quantidade fixa de linhas.
+- **Inglês:** indicadores de hoje e do dia anterior, histórico de sessões, temas, duração registrada e vocabulário com revisão. Respostas, evidências, exemplos e transcrições integrais não são enviados ao Pages.
+- **Carreira:** oportunidades e empregadores acompanhados, busca por empresa e status, preparação de candidaturas, entrevistas, distribuição por visto/localização, retornos e métricas documentais. Currículos e documentos pessoais não são copiados para o Pages.
+- **Organização:** abas para Visão geral, Finanças, Inglês, Carreira, Rotina e agenda e Sincronização; navegação por teclado e controles adaptados ao celular.
+- **Atualização e integridade:** “Atualizar painel” consulta novamente as fontes e mostra horário e estado de verificação de cada área.
 - **Instalação:** o site pode ser instalado como PWA em navegadores compatíveis; o modo offline abre somente a interface estática.
 
 ## Publicação
