@@ -145,7 +145,10 @@ function beginLogin() {
     if (message.status !== "authorized" || typeof message.access_token !== "string" || !message.access_token.startsWith("ghu_") || message.login?.toLowerCase() !== "althp") {
       el("#auth-state").textContent = "Login não concluído.";
       el("#device-box").hidden = true;
-      const detail = /^[a-z_]{1,40}$/.test(message.error_code || "") ? ` (diagnóstico: ${message.error_code})` : "";
+      const diagnostic = /^[a-z_]{1,40}$/.test(message.error_code || "")
+        ? message.error_code
+        : message.status === "authorized" ? "authorized_response_invalid" : `oauth_${String(message.status || "unknown").replace(/[^a-z_]/g, "").slice(0, 32)}`;
+      const detail = ` (diagnóstico: ${diagnostic})`;
       setMessage(message.status === "denied" ? "A autorização foi recusada ou a conta não é a autorizada." : "O GitHub não concluiu a autorização." + detail + " Tente novamente.", "error");
       return;
     }
