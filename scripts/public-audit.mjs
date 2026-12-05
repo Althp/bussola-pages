@@ -1,7 +1,8 @@
 // Public endpoints only: no credentials, cookies, panel content, or private data in logs.
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
-const expected=JSON.parse(await readFile("version.json","utf8")).version;
+const expected=JSON.parse(await readFile("package.json","utf8")).version;
+import {validateReleaseManifest,verifyReleaseFiles} from "../src/app-core.js";
 const worker="https://bussola.projetoalyson.workers.dev";
 const pages="https://althp.github.io";
 const options={redirect:"error",cache:"no-store",credentials:"omit"};
@@ -11,7 +12,7 @@ assert.equal(version.status,200,"Worker version endpoint unavailable");
 const meta=await version.json();
 assert.match(meta.version,/^\d+\.\d+\.\d+$/,"Unexpected worker version response");
 console.log("Worker version:",meta.version);
-assert.equal(meta.version,"0.2.4","Worker version differs from audited backend");
+assert.equal(meta.version,JSON.parse(await readFile("release-notes.json","utf8")).backend,"Worker version differs from audited backend");
 const anonymous=await read(worker+"/api/panel",{Origin:pages});
 assert.equal(anonymous.status,401,"Anonymous panel request must be rejected");
 assert.equal(anonymous.headers.get("access-control-allow-origin"),pages,"Expected exact Pages origin");
@@ -28,7 +29,7 @@ for(let i=0;i<6;i++){
     const response=await read(pages+"/bussola-pages/?audit="+process.env.GITHUB_SHA);
     const html=await response.text();
     const release=await read(pages+"/bussola-pages/version.json?audit="+process.env.GITHUB_SHA);
-    if(response.ok && html.includes('name="bussola-version" content="'+expected+'"') && release.ok && (await release.json()).version===expected){published=true;break;}
+    if(response.ok && html.includes('name="bussola-version" content="'+expected+'"') && release.ok){const manifest=validateReleaseManifest(await release.json());if(manifest.version===expected){await verifyReleaseFiles(manifest,new URL(pages+"/bussola-pages/"));published=true;break;}}
   }catch{}
   if(i<5)await new Promise(r=>setTimeout(r,10000));
 }

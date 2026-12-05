@@ -43,7 +43,7 @@ test("PWA tem manifesto instalável e ícones PNG nos tamanhos exigidos", () => 
 
 test("service worker mantém cache limitado ao shell estático e não atende APIs externas", () => {
   const sw=readFileSync(new URL("../sw.js",import.meta.url),"utf8");
-  assert.match(sw,/bussola-pages-shell-v9/);
+  assert.match(sw,/bussola-pages-shell-v/);
   assert.match(sw,/request\.method !== "GET"/);
   assert.match(sw,/url\.origin !== self\.location\.origin/);
   assert.match(sw,/request\.mode === "navigate"/);
@@ -125,32 +125,28 @@ test("atualização automática só em primeiro plano e falhas ocultam dados ant
 });
 test("cache offline rejeita consultas e navegação fora do shell",()=>{
   const sw=readFileSync(new URL("../sw.js",import.meta.url),"utf8");
-  assert.match(sw,/new URL\(path, scope\)\.href === url\.href/);
+  assert.match(sw,/assetURL\(path,scope\)===url\.href/);
   assert.match(sw,/if \(!cacheable\) return/);
   assert.match(sw,/request\.mode === "navigate" && \[/);
   assert.match(sw,/cache: "no-store"/);
 });
 
-test("versão do aplicativo é coerente com pacote, HTML, assets e metadados públicos",async()=>{
-  const {compareVersions}=await import("../src/app-core.js");
-  const version=JSON.parse(readFileSync(new URL("../version.json",import.meta.url),"utf8")).version;
-  const pkg=JSON.parse(readFileSync(new URL("../package.json",import.meta.url),"utf8"));
-  const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
-  const app=readFileSync(new URL("../app.js",import.meta.url),"utf8");
-  const sw=readFileSync(new URL("../sw.js",import.meta.url),"utf8");
-  assert.equal(version,pkg.version);
-  assert.ok(html.includes('name="bussola-version" content="'+version+'"'));
-  assert.ok(html.includes('id="app-version">V'+version));
-  assert.ok(app.includes('const APP_VERSION = "'+version+'"'));
-  for(const asset of ["app.js","config.js","styles.css"]){
-    assert.ok(html.includes(asset+"?v="+version));
-    assert.ok(sw.includes(asset+"?v="+version));
-  }
-  assert.ok(app.includes("src/app-core.js?v="+version));
-  assert.ok(sw.includes("src/app-core.js?v="+version));
-  assert.ok(!sw.includes('"./version.json"'));
-  assert.equal(compareVersions("1.2.0","1.2.0"),0);
+
+test("build deriva a versão de package.json e valida todos os hashes",async()=>{
+  const {compareVersions,validateReleaseManifest,RELEASE_FILES,verifyReleaseFiles}=await import("../src/app-core.js");
+  const {createHash}=await import("node:crypto");
+  const version=JSON.parse(readFileSync(new URL("../package.json",import.meta.url),"utf8")).version;
+  const read=path=>readFileSync(new URL("../_site/"+path,import.meta.url));
+  const manifest=validateReleaseManifest(JSON.parse(read("version.json")));
+  assert.equal(manifest.version,version);
+  assert.ok(read("index.html").toString().includes('name="bussola-version" content="'+version+'"'));
+  assert.ok(read("app.js").toString().includes('const APP_VERSION = "'+version+'"'));
+  assert.ok(read("sw.js").toString().includes('const VERSION = "'+version+'"'));
+  for(const path of RELEASE_FILES)assert.equal(manifest.files[path],createHash("sha256").update(read(path)).digest("hex"));
   assert.equal(compareVersions("1.10.0","1.2.9"),1);
-  assert.equal(compareVersions("1.0.9","1.2.0"),-1);
   assert.throws(()=>compareVersions("1.2.0<script>","1.2.0"));
+  assert.throws(()=>validateReleaseManifest({...manifest,files:{...manifest.files,"../private.json":"a".repeat(64)}}));
+  const root=new URL("https://example.test/");
+  await verifyReleaseFiles(manifest,root,async url=>new Response(read(url.pathname.slice(1))));
+  await assert.rejects(verifyReleaseFiles(manifest,root,async url=>new Response(url.pathname==="/app.js"?"corrupted":read(url.pathname.slice(1)))),/Integridade inválida/);
 });

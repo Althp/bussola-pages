@@ -10,13 +10,16 @@ const server=createServer(async(req,res)=>{
   try {
     const pathname=new URL(req.url,"http://localhost").pathname;
     const relative=pathname==="/"?"index.html":pathname.slice(1);
-    if(!/^(?:index\.html|app\.js|styles\.css|config\.js|sw\.js|manifest\.webmanifest|version\.json|src\/app-core\.js|assets\/icon-\d+\.png)$/.test(relative)){res.writeHead(404).end();return;}
-    res.writeHead(200,{"Content-Type":types[extname(relative)]||"application/octet-stream"});res.end(await readFile(relative));
+    if(!/^(?:index\.html|app\.js|styles\.css|config\.js|sw\.js|manifest\.webmanifest|version\.json|src\/app-core\.js|assets\/(?:icon-\d+\.png|icon\.svg))$/.test(relative)){res.writeHead(404).end();return;}
+    res.writeHead(200,{"Content-Type":types[extname(relative)]||"application/octet-stream"});res.end(await readFile("_site/"+relative));
   }catch{res.writeHead(404).end();}
 });
 await new Promise(r=>server.listen(0,"127.0.0.1",r));
 const origin="http://127.0.0.1:"+server.address().port;
 const api="https://bussola.projetoalyson.workers.dev";
+const release=JSON.parse(await readFile("_site/version.json","utf8"));
+const current=release.version;
+const future="99.0.0";
 const fixture={state:"ready",meta:{version:"TEST",date:"2099-01-01",commit:"00000000",integrity:"central_hashes",source_checks:{carreira:{state:"not_authorized"},ingles:{state:"head_matched"},financas:{state:"head_matched"}}},data:{
   finance_summary:{state:"ready",month:"2099-01",available_months:["2099-01","2098-12"],counts:{transactions:1},currencies:[{currency:"BRL",income:1234.56,expenses:200,net:1034.56,card_payments:0,unresolved:0}],balances:[{account:"Conta fictícia",amount:1234.56,currency:"BRL"}],transactions:[{date:"2099-01-01",type:"income",category:"Teste",amount:1234.56,currency:"BRL",status:"ok"}],cards:[],purchases:[],invoices:[],installments:[],closure:{pending:[]}},
   english:{minutes:15,goal:30},english_history:{state:"ready",sessions:[{date:"2099-01-01",topic:"Teste",minutes:15}],vocabulary:[{expression:"hello",translation:"olá"}]},
@@ -48,8 +51,7 @@ try {
       },{api});
       let panelReads=0;
       let panelMode="ready";
-      let releaseMode="1.2.0";
-      let updateShell=false;
+      let releaseMode=current;
       await context.route("**/*",async route=>{
         const url=route.request().url();
         if(url.startsWith(origin+"/")){
@@ -57,17 +59,16 @@ try {
           if(parsed.pathname==="/version.json"){
             assert.ok(!route.request().headers().authorization);
             if(releaseMode==="error")return route.fulfill({status:503,body:""});
-            return route.fulfill({status:200,json:{version:releaseMode}});
+            return route.fulfill({status:200,json:{...release,version:releaseMode,history:[{...release.history[0],version:releaseMode},...release.history.slice(1)]}});
           }
-          if(parsed.searchParams.has("app-update") && updateShell && !route.request().isNavigationRequest()){
-            return route.fulfill({status:200,contentType:"text/html",body:'<meta name="bussola-version" content="1.3.0">'});
-          }
+          if(parsed.searchParams.get("verify")===future && parsed.pathname==="/app.js")return route.fulfill({status:200,body:"corrupted"});
           return route.continue();
         }
         if(!url.startsWith(api+"/api/"))return route.abort();
         const headers={"access-control-allow-origin":origin,"access-control-allow-methods":"GET, POST, OPTIONS","access-control-allow-headers":"authorization, accept","cache-control":"no-store"};
         if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers});
         if(url.includes("/auth/logout"))return route.fulfill({status:200,headers,json:{ok:true}});
+        if(url.includes("/auth/status"))return route.fulfill({status:200,headers,json:{configured:true,authenticated:false}});
         panelReads++;
         if(panelMode==="error")return route.fulfill({status:503,headers,json:{error:"unavailable"}});
         if(panelMode==="stale")return route.fulfill({status:200,headers,json:{state:"stale"}});
@@ -77,21 +78,21 @@ try {
       const page=await context.newPage();
       const errors=[];page.on("pageerror",e=>errors.push(e.message));
       await page.goto(origin);
-      assert.equal(await page.locator("#app-version").innerText(),"V1.2.0");
+      assert.equal(await page.locator("#app-version").innerText(),"V"+current);
       await page.waitForFunction(()=>document.querySelector("#app-update-state").textContent==="Aplicativo atualizado");
       assert.equal(await page.locator("#app-update-button").isHidden(),true);
-      releaseMode="1.3.0";
+      releaseMode=future;
       await page.locator("#app-check-button").click();
       await page.locator("#app-update-button").waitFor({state:"visible"});
-      assert.match(await page.locator("#app-update-state").innerText(),/V1.3.0/);
+      assert.match(await page.locator("#app-update-state").innerText(),/V99.0.0/);
       await page.locator("#app-update-button").click();
       await page.waitForFunction(()=>document.querySelector("#app-update-state").textContent.includes("ainda não está disponível"));
-      assert.equal(await page.locator("#app-version").innerText(),"V1.2.0");
+      assert.equal(await page.locator("#app-version").innerText(),"V"+current);
       releaseMode="error";
       await page.locator("#app-check-button").click();
       await page.waitForFunction(()=>document.querySelector("#app-update-state").textContent.includes("Não foi possível"));
       assert.equal(await page.locator("#app-update-button").isHidden(),true);
-      releaseMode="1.2.0";
+      releaseMode=current;
       await page.locator("#app-check-button").click();
       await page.waitForFunction(()=>document.querySelector("#app-update-state").textContent==="Aplicativo atualizado");
       await page.locator("#login-button").click();
@@ -171,11 +172,11 @@ try {
       assert.equal(await page.locator("#dashboard").isHidden(),true);
       assert.equal(await page.locator("#finance-details").innerText(),"");
       assert.match(await page.locator("#message").innerText(),/sessão expirou/i);
-      releaseMode="1.3.0";
-      updateShell=true;
-      await page.locator("#app-check-button").click();
-      await page.locator("#app-update-button").waitFor({state:"visible"});
-      await Promise.all([page.waitForURL("**/?app-update=1.3.0"),page.locator("#app-update-button").click()]);
+      await page.reload();
+      await page.locator("#app-about-button").click();
+      await page.waitForFunction(()=>document.querySelector("#about-diagnostic").textContent.includes("API acessível"));
+      assert.match(await page.locator("#about-history").innerText(),/V1.3.0/);
+      await page.locator("#app-about-close").click();
       assert.equal(await page.locator("#repo-input").inputValue(),"https://github.com/Althp/PERSONAL-OS");
       assert.equal(await page.locator("#dashboard").isHidden(),true);
       assert.deepEqual(errors,[]);
@@ -192,8 +193,8 @@ try {
             return Promise.all(keys.map(async key=>({key,paths:(await (await caches.open(key)).keys()).map(r=>{const u=new URL(r.url);return u.pathname+u.search}).sort()})));
           });
           assert.equal(entries.length,1);
-          assert.equal(entries[0].key,"bussola-pages-shell-v9");
-          assert.deepEqual(entries[0].paths,["/","/app.js?v=1.2.0","/assets/icon-192.png","/assets/icon-512.png","/config.js?v=1.2.0","/index.html","/manifest.webmanifest","/src/app-core.js?v=1.2.0","/styles.css?v=1.2.0"].sort());
+          assert.equal(entries[0].key,"bussola-pages-shell-v"+current);
+          assert.deepEqual(entries[0].paths,["/","/app.js?v="+current,"/assets/icon-192.png","/assets/icon-512.png","/assets/icon.svg","/config.js?v="+current,"/index.html","/manifest.webmanifest","/src/app-core.js?v="+current,"/styles.css?v="+current].sort());
           await pwa.setOffline(true);
           await offline.reload();
           await offline.locator("#login-button").waitFor({state:"visible"});
@@ -201,7 +202,7 @@ try {
           assert.equal(await offline.locator("#dashboard").isHidden(),true);
           assert.deepEqual(await offline.evaluate(()=>({local:localStorage.length,session:sessionStorage.length})),{local:0,session:0});
           await offline.waitForFunction(()=>document.querySelector("#app-update-state").textContent.includes("Não foi possível"));
-          assert.equal(await offline.locator("#app-version").innerText(),"V1.2.0");
+          assert.equal(await offline.locator("#app-version").innerText(),"V"+current);
           console.log("PASS PWA static-only offline cache and offline release status");
         }finally{await pwa.close();}
       }

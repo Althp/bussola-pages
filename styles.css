@@ -171,3 +171,5 @@ html{touch-action:pan-x pan-y}
 .app-release .button[hidden]{display:none}
 @media(max-width:600px){.app-release{gap:6px;padding:6px 8px}.app-release-info{flex-basis:125px}.app-release .button{font-size:11px;min-height:40px}}
 @media(pointer:coarse){.app-release .button{min-height:44px}}
+
+.app-about[hidden]{display:none}.app-about{margin-bottom:12px;min-width:0}.app-about h3{margin:14px 0 8px;font-size:14px}.app-about h4{margin:8px 0;font-size:13px}.app-about p,.app-about li{font-size:12px;line-height:1.5;overflow-wrap:anywhere}.about-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:8px;margin:10px 0}.about-grid>div{padding:8px;border:1px solid var(--border);border-radius:8px;min-width:0}.about-grid dt{font-size:11px;color:#53675d}.about-grid dd{margin:4px 0 0;font-size:13px;font-weight:600;overflow-wrap:anywhere}.app-about ul{margin:0;padding-left:18px}.app-about #about-history section{margin-bottom:12px}

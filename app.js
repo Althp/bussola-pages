@@ -1,9 +1,9 @@
-import { normalizePanelRepository, compareVersions } from "./src/app-core.js?v=1.2.0";
+import { normalizePanelRepository, compareVersions, validateReleaseManifest, verifyReleaseFiles } from "./src/app-core.js?v=__BUSSOLA_VERSION__";
 
 const API_ORIGIN = new URL(window.BUSSOLA_CONFIG?.apiOrigin || "https://bussola.projetoalyson.workers.dev").origin;
 const API = API_ORIGIN + "/api";
 const AUTH_MESSAGE = "bussola-pages-auth";
-const APP_VERSION = "1.2.0";
+const APP_VERSION = "__BUSSOLA_VERSION__";
 const el = (selector) => document.querySelector(selector);
 let accessToken = "";
 let login = "";
@@ -125,6 +125,8 @@ function setUnauthenticated(message = "Sessão encerrada.") {
   el("#device-box").hidden = true;
   el(".connection-card").hidden = false;
   clearDashboard();
+  diagnosed = false;
+  el("#about-diagnostic").textContent = "Sessão local encerrada. Verifique a conexão novamente.";
 }
 
 function addMetric(label, value, note) {
@@ -538,10 +540,19 @@ function renderSync(meta,data) {
   const rows=[
     ["PERSONAL-OS",meta.integrity==="central_hashes"?"Integridade conferida":"Verificação incompleta",meta.commit?.slice(0,8)||"—"],
     ["Finanças",states[meta.source_checks?.financas?.state]||"Não verificada",data.finance_summary?.month||"—"],
-    ["Inglês",data.english_history?.state==="ready"?"Histórico sincronizado":states[meta.source_checks?.ingles?.state]||"Não verificada",`${data.english_history?.session_count??"—"} sessões`],
+    ["Inglês",states[meta.source_checks?.ingles?.state]||"Não verificada",`${data.english_history?.session_count??"—"} sessões`],
     ["Carreira",states[meta.source_checks?.carreira?.state]||"Não verificada",`${data.career?.active??"—"} oportunidades ativas`],
   ];
   for(const [name,status,detail] of rows){const row=document.createElement("div");row.className="sync-row";const title=document.createElement("strong");title.textContent=name;const value=document.createElement("span");value.textContent=`${status} · ${detail}`;row.append(title,value);target.append(row);}
+  for(const [key,label] of [["financas","Finanças"],["ingles","Inglês"],["carreira","Carreira"]]){
+    const source=meta.source_checks?.[key]||{};
+    const row=document.createElement("div");row.className="sync-row";
+    const name=document.createElement("strong");name.textContent=label+" · integridade";
+    const detail=document.createElement("span");
+    const short=value=>typeof value==="string"&&/^[a-f0-9]{40}$/i.test(value)?value.slice(0,8):"—";
+    detail.textContent=(states[source.state]||"Não verificada")+" · cache "+short(source.head)+" · fonte "+short(source.current_head)+" · registro "+(source.verified_on||"—");
+    row.append(name,detail);target.append(row);
+  }
   const read=document.createElement("p");read.className="muted";read.textContent=`Última leitura: ${meta.checked_at?new Intl.DateTimeFormat("pt-BR",{dateStyle:"short",timeStyle:"short"}).format(new Date(meta.checked_at)):"não informada"}. Atualização automática a cada 2 minutos em primeiro plano. Você também pode atualizar manualmente.`;target.append(read);
 }
 
@@ -729,11 +740,52 @@ window.addEventListener("appinstalled", () => {
 
 // Public release metadata; never send session credentials or store release state.
 let latestVersion = null;
+let latestManifest = null;
+let diagnosed = false;
 let checkingRelease = false;
 let installingRelease = false;
 let serviceRegistration = null;
 const appRoot = new URL("./", import.meta.url);
 el("#app-version").textContent = "V" + APP_VERSION;
+el("#about-local").textContent = "V" + APP_VERSION;
+el("#about-cache").textContent = "Shell V" + APP_VERSION;
+el("#about-commit").textContent = "__BUSSOLA_COMMIT__".slice(0,12);
+function toggleAbout(show) {
+  el("#app-about").hidden = !show;
+  el("#app-about-button").setAttribute("aria-expanded", String(show));
+  if (show) { if(!diagnosed) void diagnoseConnection(); }
+}
+el("#app-about-button").addEventListener("click",()=>toggleAbout(el("#app-about").hidden));
+el("#app-about-close").addEventListener("click",()=>toggleAbout(false));
+function renderReleaseHistory(manifest) {
+  const target=el("#about-history");target.replaceChildren();
+  for(const item of manifest.history){
+    const section=document.createElement("section"),h=document.createElement("h4"),ul=document.createElement("ul");
+    h.textContent="V"+item.version+" · "+item.date;
+    for(const note of item.notes){const li=document.createElement("li");li.textContent=note;ul.append(li);}
+    section.append(h,ul);target.append(section);
+  }
+}
+async function diagnoseConnection(){
+  const button=el("#about-diagnose"),status=el("#about-diagnostic");
+  if(button.disabled)return;
+  button.disabled=true;diagnosed=true;
+  const token=accessToken,epoch=requestEpoch;
+  try{
+    if(!navigator.onLine){status.textContent="Sem conexão com a internet.";return;}
+    status.textContent="Conferindo API e autenticação…";
+    const headers={Accept:"application/json"};
+    if(token)headers.Authorization="Bearer "+token;
+    const response=await fetch(API+"/auth/status",{headers,cache:"no-store",credentials:"omit",redirect:"error",signal:AbortSignal.timeout(12000)});
+    if(token!==accessToken||epoch!==requestEpoch){status.textContent="Sessão alterada; verifique novamente.";return;}
+    if(!response.ok)throw new Error("api_status");
+    const info=await response.json();
+    if(info.configured!==true){status.textContent="API acessível, autenticação não configurada.";return;}
+    status.textContent=info.authenticated===true?"API acessível; sessão autorizada. Confira as fontes na aba Status.":token?"API acessível; sessão não validada. Entre novamente.":"API acessível; faça login para conferir as fontes privadas.";
+  }catch{status.textContent="API indisponível ou conexão bloqueada. Confira a internet e tente novamente.";}
+  finally{button.disabled=false;}
+}
+el("#about-diagnose").addEventListener("click",diagnoseConnection);
 function releaseStatus(message, state = "") {
   const node = el("#app-update-state");
   node.textContent = message;
@@ -752,16 +804,23 @@ async function checkRelease() {
       signal: AbortSignal.timeout(12000)
     });
     if (!result.ok) throw new Error("release_unavailable");
-    const manifest = await result.json();
+    const manifest = validateReleaseManifest(await result.json());
+    latestManifest = manifest;
+    el("#about-remote").textContent = "V" + manifest.version;
+    el("#about-backend").textContent = "V" + manifest.backend + " (referência da publicação)";
+    el("#about-checked").textContent = new Date().toLocaleString("pt-BR");
+    renderReleaseHistory(manifest);
     const comparison = compareVersions(manifest.version, APP_VERSION);
     latestVersion = comparison > 0 ? manifest.version : null;
     el("#app-update-button").hidden = !latestVersion;
     if (comparison > 0) releaseStatus("Nova versão V" + latestVersion + " disponível", "available");
     else if (comparison === 0) releaseStatus("Aplicativo atualizado", "current");
     else releaseStatus("Servidor informa V" + manifest.version + "; versão local é mais recente.", "warning");
-    if (serviceRegistration) void serviceRegistration.update().catch(() => {});
+    if (serviceRegistration && comparison === 0) void serviceRegistration.update().catch(() => {});
   } catch {
     latestVersion = null;
+    latestManifest = null;
+    el("#about-remote").textContent = "Não conferida";
     el("#app-update-button").hidden = true;
     releaseStatus("Não foi possível verificar. Tente novamente.", "warning");
   } finally {
@@ -778,17 +837,48 @@ async function installRelease() {
   el("#app-check-button").disabled = true;
   releaseStatus("Preparando V" + target + "…");
   try {
+    const manifest = latestManifest;
+    if (!manifest || manifest.version !== target) throw new Error("manifest_changed");
+    await verifyReleaseFiles(manifest, appRoot);
     const destination = new URL("./", appRoot);
     destination.searchParams.set("app-update", target);
-    // Verify the network HTML contains the requested version before ending the session.
-    const response = await fetch(destination, {cache:"no-store", credentials:"omit", redirect:"error", signal:AbortSignal.timeout(12000)});
-    if (!response.ok) throw new Error("shell_unavailable");
-    const html = new DOMParser().parseFromString(await response.text(), "text/html");
-    if (html.querySelector('meta[name="bussola-version"]')?.content !== target) throw new Error("shell_version_mismatch");
+    // Stage the verified shell in the new worker, then activate only on explicit update.
+    if ("serviceWorker" in navigator) {
+      const registration = serviceRegistration || await navigator.serviceWorker.getRegistration(appRoot.pathname);
+      if (registration) {
+        await registration.update();
+        const wait = registration.waiting || registration.installing;
+        if (wait) {
+          await new Promise((resolve,reject)=>{
+            const timeout=setTimeout(()=>{cleanup();reject(new Error("worker_timeout"));},30000);
+            const cleanup=()=>{clearTimeout(timeout);wait.removeEventListener("statechange",changed);navigator.serviceWorker.removeEventListener("controllerchange",changed);};
+            function changed(){
+              if(wait.state==="redundant"){cleanup();reject(new Error("worker_failed"));}
+              else if(wait.state==="activated" && navigator.serviceWorker.controller===wait){cleanup();resolve();}
+              else if(wait.state==="installed")wait.postMessage({type:"BUSSOLA_ACTIVATE",version:target});
+            }
+            wait.addEventListener("statechange",changed);
+            navigator.serviceWorker.addEventListener("controllerchange",changed);
+            changed();
+          });
+        } else if (navigator.serviceWorker.controller) {
+          // A current active worker must prove it already controls the requested release.
+          const active=registration.active;
+          if(!active)throw new Error("worker_unavailable");
+          const version=await new Promise((resolve,reject)=>{
+            const channel=new MessageChannel();
+            const timer=setTimeout(()=>{channel.port1.close();reject(new Error("worker_version_timeout"));},5000);
+            channel.port1.onmessage=e=>{clearTimeout(timer);channel.port1.close();resolve(e.data?.version);};
+            active.postMessage({type:"BUSSOLA_VERSION"},[channel.port2]);
+          });
+          if(version!==target)throw new Error("worker_version_mismatch");
+        }
+      }
+    }
     setUnauthenticated("Interface atualizada. Entre novamente com GitHub.");
     window.location.replace(destination.href);
   } catch {
-    releaseStatus("A nova interface ainda não está disponível. Tente novamente.", "warning");
+    releaseStatus("A nova interface ainda não está disponível ou não passou na verificação de integridade. Tente novamente.", "warning");
     installingRelease = false;
     el("#app-update-button").disabled = false;
     el("#app-check-button").disabled = false;
@@ -798,7 +888,17 @@ el("#app-check-button").addEventListener("click", checkRelease);
 el("#app-update-button").addEventListener("click", installRelease);
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register(new URL("sw.js", appRoot), {scope:appRoot.pathname, updateViaCache:"none"})
-    .then(registration => { serviceRegistration = registration; })
+    .then(registration => {
+      serviceRegistration = registration;
+      // Migration from older shells: the newly loaded app may already be the waiting worker version.
+      if(registration.waiting) registration.waiting.postMessage({type:"BUSSOLA_ACTIVATE",version:APP_VERSION});
+      registration.addEventListener("updatefound",()=>{
+        const candidate=registration.installing;
+        candidate?.addEventListener("statechange",()=>{
+          if(candidate.state==="installed")candidate.postMessage({type:"BUSSOLA_ACTIVATE",version:APP_VERSION});
+        });
+      });
+    })
     .catch(() => {});
 }
 void checkRelease();

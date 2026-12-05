@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <meta name="bussola-version" content="1.2.0">
+  <meta name="bussola-version" content="__BUSSOLA_VERSION__">
   <meta name="theme-color" content="#f5f7f6">
   <meta name="description" content="Painel pessoal estático, somente leitura, hospedado no GitHub Pages.">
   <meta name="mobile-web-app-capable" content="yes">
@@ -14,9 +14,9 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="./assets/icon-192.png">
   <link rel="apple-touch-icon" href="./assets/icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=1.2.0">
-  <script src="config.js?v=1.2.0"></script>
-  <script type="module" src="app.js?v=1.2.0"></script>
+  <link rel="stylesheet" href="styles.css?v=__BUSSOLA_VERSION__">
+  <script src="config.js?v=__BUSSOLA_VERSION__"></script>
+  <script type="module" src="app.js?v=__BUSSOLA_VERSION__"></script>
 </head>
 <body>
   <main class="shell">
@@ -34,11 +34,30 @@
 
     <section class="app-release" aria-label="Versão do aplicativo">
       <div class="app-release-info">
-        <strong>App <span id="app-version">V1.2.0</span></strong>
+        <strong>App <span id="app-version">V__BUSSOLA_VERSION__</span></strong>
         <span id="app-update-state" role="status" aria-live="polite">Verificando versão…</span>
       </div>
+      <button id="app-about-button" class="button secondary" type="button" aria-expanded="false" aria-controls="app-about">Sobre</button>
       <button id="app-check-button" class="button secondary" type="button">Verificar versão</button>
       <button id="app-update-button" class="button primary" type="button" hidden>Atualizar app</button>
+    </section>
+
+    <section id="app-about" class="panel app-about" aria-labelledby="app-about-title" hidden>
+      <div class="section-heading"><h2 id="app-about-title">Sobre o Bússola</h2><button id="app-about-close" class="button secondary" type="button">Fechar</button></div>
+      <dl class="about-grid">
+        <div><dt>Versão em execução</dt><dd id="about-local">—</dd></div>
+        <div><dt>Versão publicada</dt><dd id="about-remote">Não conferida</dd></div>
+        <div><dt>Backend validado na publicação</dt><dd id="about-backend">—</dd></div>
+        <div><dt>Cache da interface</dt><dd id="about-cache">—</dd></div>
+        <div><dt>Commit da interface</dt><dd id="about-commit">—</dd></div>
+        <div><dt>Última verificação</dt><dd id="about-checked">—</dd></div>
+      </dl>
+      <h3>Diagnóstico de conexão</h3>
+      <p id="about-diagnostic" role="status">Ainda não verificado.</p>
+      <button id="about-diagnose" class="button secondary" type="button">Verificar conexão</button>
+      <h3>Histórico de atualizações</h3>
+      <div id="about-history"></div>
+      <p class="hint">Somente metadados públicos e estados de conexão. Nenhum token é exibido ou armazenado.</p>
     </section>
 
     <section class="intro">

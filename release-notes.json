@@ -1,0 +1,32 @@
+{
+  "backend": "0.2.4",
+  "date": "2026-12-05",
+  "notes": [
+    "Versão gerada automaticamente e histórico de atualizações.",
+    "Central Sobre, diagnóstico e auditoria das fontes.",
+    "Verificação SHA-256 dos arquivos e ativação controlada da PWA."
+  ],
+  "previous": [
+    {
+      "version": "1.2.0",
+      "date": "2026-12-05",
+      "notes": [
+        "Indicador de versão e atualização da interface."
+      ]
+    },
+    {
+      "version": "1.1.0",
+      "date": "2026-12-05",
+      "notes": [
+        "Sincronização automática, expiração e proteção contra dados desatualizados."
+      ]
+    },
+    {
+      "version": "1.0.0",
+      "date": "2026-12-05",
+      "notes": [
+        "Interface GitHub Pages, painéis privados, navegação e PWA."
+      ]
+    }
+  ]
+}
