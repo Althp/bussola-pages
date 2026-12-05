@@ -1,0 +1,91 @@
+import assert from "node:assert/strict";
+import {createServer} from "node:http";
+import {readFile} from "node:fs/promises";
+import {resolve,extname} from "node:path";
+import {createRequire} from "node:module";
+const require=createRequire(resolve(process.env.PLAYWRIGHT_DIR,"package.json"));
+const {chromium,webkit,devices}=require("playwright");
+const types={".html":"text/html",".js":"text/javascript",".css":"text/css",".png":"image/png",".webmanifest":"application/manifest+json"};
+const server=createServer(async(req,res)=>{
+  try {
+    const pathname=new URL(req.url,"http://localhost").pathname;
+    const relative=pathname==="/"?"index.html":pathname.slice(1);
+    if(!/^(?:index\.html|app\.js|styles\.css|config\.js|sw\.js|manifest\.webmanifest|src\/app-core\.js|assets\/icon-\d+\.png)$/.test(relative)){res.writeHead(404).end();return;}
+    res.writeHead(200,{"Content-Type":types[extname(relative)]||"application/octet-stream"});res.end(await readFile(relative));
+  }catch{res.writeHead(404).end();}
+});
+await new Promise(r=>server.listen(0,"127.0.0.1",r));
+const origin="http://127.0.0.1:"+server.address().port;
+const api="https://bussola.projetoalyson.workers.dev";
+const fixture={state:"ready",meta:{version:"TEST",date:"2099-01-01",commit:"00000000",integrity:"central_hashes",source_checks:{carreira:{state:"not_authorized"},ingles:{state:"head_matched"},financas:{state:"head_matched"}}},data:{
+  finance_summary:{state:"ready",month:"2099-01",available_months:["2099-01","2098-12"],counts:{transactions:1},currencies:[{currency:"BRL",income:1234.56,expenses:200,net:1034.56,card_payments:0,unresolved:0}],balances:[{account:"Conta fictícia",amount:1234.56,currency:"BRL"}],transactions:[{date:"2099-01-01",type:"income",category:"Teste",amount:1234.56,currency:"BRL",status:"ok"}],cards:[],purchases:[],invoices:[],installments:[],closure:{pending:[]}},
+  english:{minutes:15,goal:30},english_history:{state:"ready",sessions:[{date:"2099-01-01",topic:"Teste",minutes:15}],vocabulary:[{expression:"hello",translation:"olá"}]},
+  career:{active:1,companies:[{name:"Empresa fictícia",status:"Teste"}]},tasks:{active:1}
+}};
+const profiles=[["iPhone",webkit,devices["iPhone 13"]],["Android",chromium,devices["Pixel 7"]],["tablet",webkit,devices["iPad Mini"]],["desktop",chromium,{viewport:{width:1280,height:800}}]];
+try {
+  for(const [name,engine,profile] of profiles){
+    const browser=await engine.launch({headless:true});
+    try {
+      const context=await browser.newContext({...profile,serviceWorkers:"block"});
+      // This synthetic login is injected by the test only; no real OAuth request or token.
+      await context.addInitScript(({api})=>{
+        window.open=(url)=>{
+          const nonce=new URL(url).searchParams.get("nonce");
+          setTimeout(()=>window.dispatchEvent(new MessageEvent("message",{origin:api,source:window,data:{type:"bussola-pages-auth",nonce,status:"authorized",access_token:"ghu_SYNTHETIC_TEST_ONLY",login:"althp",expires_at:Date.now()+60000}})),0);
+          return window;
+        };
+      },{api});
+      await context.route("**/*",async route=>{
+        const url=route.request().url();
+        if(url.startsWith(origin+"/"))return route.continue();
+        if(!url.startsWith(api+"/api/"))return route.abort();
+        const headers={"access-control-allow-origin":origin,"access-control-allow-methods":"GET, POST, OPTIONS","access-control-allow-headers":"authorization, accept","cache-control":"no-store"};
+        if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers});
+        if(url.includes("/auth/logout"))return route.fulfill({status:200,headers,json:{ok:true}});
+        return route.fulfill({status:200,headers,json:fixture});
+      });
+      const page=await context.newPage();
+      const errors=[];page.on("pageerror",e=>errors.push(e.message));
+      await page.goto(origin);
+      await page.locator("#login-button").click();
+      await page.locator("#load-button").waitFor({state:"visible"});
+      await page.locator("#repo-input").fill("Althp/PERSONAL-OS");
+      await page.locator("#load-button").click();
+      await page.locator("#dashboard").waitFor({state:"visible"});
+      assert.equal(await page.locator(".connection-card").isHidden(),true);
+      async function fit(){
+        const result=await page.evaluate(()=>{
+          const shell=document.querySelector(".shell"),panel=[...document.querySelectorAll("#dashboard > .tab-panel")].find(x=>!x.hidden);
+          const viewport=document.documentElement.clientWidth;
+          return {document:document.documentElement.scrollWidth,viewport,panel:panel.getBoundingClientRect().width,shell:shell.getBoundingClientRect().width,controls:[...panel.querySelectorAll("input,select")].filter(x=>x.getClientRects().length).every(x=>x.getBoundingClientRect().right<=panel.getBoundingClientRect().right+1)};
+        });
+        assert.ok(result.document<=result.viewport+1,name+" page overflow "+JSON.stringify(result));
+        assert.ok(result.panel<=result.shell+1&&result.controls,name+" panel overflow "+JSON.stringify(result));
+      }
+      for(const area of ["overview","finance","english","career","routine","sync"]){await page.locator("#tab-"+area).click();await fit();}
+      await page.locator("#tab-finance").click();
+      assert.equal(await page.locator(".currency-card").count(),1);
+      for(const key of ["accounts","transactions","cards","invoices","installments"]){await page.locator("#finance-subtab-"+key).click();assert.equal(await page.locator("#finance-subpanel-"+key).isVisible(),true);await fit();}
+      await page.locator("#finance-subtab-transactions").click();
+      await page.locator("#finance-subpanel-transactions input").fill("Teste");
+      assert.match(await page.locator("#finance-subpanel-transactions .table-count").innerText(),/1 de 1/);
+      await page.locator("#refresh-button").click();await page.waitForFunction(()=>!document.querySelector("#refresh-button").disabled);
+      assert.equal(await page.locator("#finance-subpanel-transactions").isVisible(),true);
+      await page.locator("#tab-english").click();
+      await page.locator("#english-subtab-vocabulary").click();
+      assert.match(await page.locator("#english-subpanel-vocabulary").innerText(),/hello/);await fit();
+      await page.locator("#tab-career").click();
+      await page.locator("#career-subtab-companies").click();
+      assert.match(await page.locator("#career-subpanel-companies").innerText(),/Empresa fictícia/);
+      assert.match(await page.locator("#career-source-state").innerText(),/SEM ACESSO/);await fit();
+      await page.locator("#login-button").click();
+      await page.locator("#dashboard").waitFor({state:"hidden"});
+      assert.equal(await page.locator("#career-details").innerText(),"");
+      assert.equal(await page.evaluate(()=>localStorage.length+sessionStorage.length),0);
+      assert.deepEqual(errors,[]);
+      await context.close();
+      console.log("PASS "+name);
+    }finally{await browser.close();}
+  }
+}finally{await new Promise(r=>server.close(r));}

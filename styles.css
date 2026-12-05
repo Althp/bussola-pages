@@ -110,3 +110,42 @@ td.numeric-cell{white-space:nowrap;overflow-wrap:normal;font-variant-numeric:tab
   .table-filters input,.table-filters select{width:100%}
   .sync-row{flex-wrap:wrap;overflow-wrap:anywhere}
 }
+
+/* Compact app header, responsive nested navigation and currency cards. */
+.dashboard-ready .intro{display:none}
+.dashboard-ready .topbar{padding-bottom:10px}
+.dashboard-ready .message{margin:8px 0}
+.dashboard-ready .dashboard-heading{margin:8px 0 12px}
+.dashboard-ready #panel-title{font-size:18px;margin:0}
+.dashboard-ready .dashboard-heading .eyebrow{margin-bottom:4px}
+.subtabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,105px),1fr));gap:6px;min-width:0;padding-bottom:8px;border-bottom:1px solid var(--border)}
+.subtab{font:inherit;font-size:12px;font-weight:650;border:1px solid var(--border);border-radius:10px;padding:9px 6px;min-width:0;min-height:44px;background:#fff;color:var(--green);cursor:pointer;overflow-wrap:anywhere}
+.subtab[aria-selected=true]{background:var(--green);color:#fff;border-color:var(--green)}
+.subtab:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+.subpanel{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0}
+.subpanel[hidden]{display:none}
+.subpanel>*{min-width:0;max-width:100%}
+.currency-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:12px}
+.currency-card{border:1px solid var(--border);border-radius:14px;background:#f8faf9;padding:12px;min-width:0}
+.currency-card h5{margin:0 0 10px;font-size:13px;letter-spacing:.4px}
+.currency-card .detail-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+.currency-card .detail-metric{background:#fff}
+.currency-card .detail-metric strong{font-variant-numeric:tabular-nums;font-size:clamp(13px,3.5vw,19px)}
+.currency-card .detail-metric:last-child{grid-column:1/-1}
+@media(max-width:600px){
+  .dashboard-ready .shell{padding-top:max(10px,env(safe-area-inset-top));padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right))}
+  .dashboard-ready .topbar{flex-wrap:nowrap;align-items:center;gap:6px}
+  .dashboard-ready .brand-mark{width:32px;height:32px;font-size:18px}
+  .dashboard-ready .brand small,.dashboard-ready #auth-state{display:none}
+  .dashboard-ready .account{width:auto;flex:0 1 auto;flex-direction:row;flex-wrap:wrap;justify-content:flex-end;gap:4px}
+  .dashboard-ready .account .button{min-height:40px;padding:7px 9px}
+  .dashboard-ready .dashboard-heading{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
+  .dashboard-ready .refresh-tools{display:contents}
+  .dashboard-ready .dashboard-heading>div:first-child{grid-column:1;grid-row:1}
+  .dashboard-ready #refresh-button{grid-column:2;grid-row:1;width:auto;min-height:44px;padding:8px 10px}
+  .dashboard-ready .source-meta{grid-column:1/-1;grid-row:2;font-size:11px}
+  .dashboard-ready .last-read{grid-column:1/-1;grid-row:3;font-size:11px}
+  .subtabs{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .subtab{font-size:12px}
+  .currency-card .detail-metric{padding:9px}
+}

@@ -28,3 +28,12 @@ O GitHub Actions executa `npm test` e verificações de sintaxe, depois publica 
 ## Desenvolvimento
 
 Requer Node.js 22 ou superior. Execute `npm test` para validar o parser de repositório e a allowlist do painel.
+
+## Organização e homologação responsiva
+
+- Finanças: cartões separados por moeda, sem recomputar os totais; subabas Resumo, Contas, Lançamentos, Cartões (inclui compras), Faturas e Parcelas.
+- Inglês: Hoje, Histórico e Vocabulário. Carreira: Resumo, Empresas, Candidaturas, Oportunidades e Documentos. A seleção é mantida somente em memória durante atualizações.
+- Cabeçalho compacto após a leitura, navegação inferior preservada, tabelas extensas com rolagem interna.
+- Carreira: o Worker confere metadados e HEAD de `Althp/Curriculos` com o token do usuário. A leitura pelo conector ChatGPT não valida essa autorização. Se o status for sem acesso, confira a instalação da App BussolaAlyson e os repositórios selecionados no GitHub (somente leitura), reautentique e atualize. O resumo do cache permanece identificado como não reconferido.
+- Respostas de leituras iniciadas antes de logout ou ocultação da aba não podem repopular o painel. A sessão continua somente em memória.
+- A homologação automatizada usa dados fictícios e perfis de navegadores móveis; autenticação real, Safari iOS e instalação PWA em dispositivos físicos exigem confirmação manual.

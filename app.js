@@ -13,6 +13,8 @@ let loginTimeout = 0;
 let installPrompt = null;
 let selectedFinanceMonth = "";
 let activeTabId = "tab-overview";
+const activeSubtabs = new Map();
+let requestEpoch = 0;
 
 function setMessage(message, kind = "") {
   const box = el("#message");
@@ -58,11 +60,15 @@ function setUnauthenticated(message = "Sessão encerrada.") {
   accessToken = "";
   login = "";
   expiresAt = 0;
+  requestEpoch++;
+  activeSubtabs.clear();
+  selectedFinanceMonth = "";
   stopPopupWatch();
   el("#login-button").textContent = "Entrar com GitHub";
   el("#login-button").disabled = false;
   el("#load-button").disabled = true;
   el("#refresh-button").disabled = true;
+  el("#refresh-button").textContent = "Atualizar painel";
   el("#auth-state").textContent = message;
   el("#device-box").hidden = true;
   el(".connection-card").hidden = false;
@@ -102,6 +108,80 @@ function detailBlock(target, title, content) {
   block.append(heading, content);
   target.append(block);
   return block;
+}
+
+// Only presentation state is retained, never source records or credentials.
+function createSubtabs(target, area, definitions) {
+  const nav = document.createElement("div");
+  nav.className = "subtabs";
+  nav.setAttribute("role", "tablist");
+  nav.setAttribute("aria-label", "Seções de " + ({finance:"Finanças",english:"Inglês",career:"Carreira"}[area] || area));
+  const panels = {};
+  const buttons = [];
+  for (const [key, label] of definitions) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.id = area + "-subtab-" + key;
+    button.className = "subtab";
+    button.setAttribute("role", "tab");
+    button.setAttribute("aria-controls", area + "-subpanel-" + key);
+    button.textContent = label;
+    const panel = document.createElement("div");
+    panel.id = area + "-subpanel-" + key;
+    panel.className = "subpanel";
+    panel.setAttribute("role", "tabpanel");
+    panel.setAttribute("aria-labelledby", button.id);
+    panel.tabIndex = 0;
+    panels[key] = panel;
+    buttons.push({key,button});
+    nav.append(button);
+  }
+  const select = (key, focus = false) => {
+    if (!Object.hasOwn(panels,key)) key = definitions[0][0];
+    activeSubtabs.set(area,key);
+    for (const item of buttons) {
+      const active = item.key === key;
+      item.button.setAttribute("aria-selected",String(active));
+      item.button.tabIndex = active ? 0 : -1;
+      panels[item.key].hidden = !active;
+      if (active && focus) item.button.focus({preventScroll:true});
+    }
+  };
+  for (const [index,{key,button}] of buttons.entries()) {
+    button.addEventListener("click",()=>select(key));
+    button.addEventListener("keydown",event=>{
+      const next=event.key==="ArrowRight"?(index+1)%buttons.length:event.key==="ArrowLeft"?(index-1+buttons.length)%buttons.length:event.key==="Home"?0:event.key==="End"?buttons.length-1:-1;
+      if(next>=0){event.preventDefault();select(buttons[next].key,true);}
+    });
+  }
+  target.append(nav,...Object.values(panels));
+  select(activeSubtabs.get(area));
+  return panels;
+}
+
+function financeCurrencyCards(currencies) {
+  const wrapper = document.createElement("div");
+  wrapper.className = "currency-cards";
+  if (!Array.isArray(currencies) || !currencies.length) {
+    wrapper.append(notice("Nenhum resumo por moeda disponível."));
+    return wrapper;
+  }
+  for (const currency of currencies) {
+    const card = document.createElement("section");
+    card.className = "currency-card";
+    const label = document.createElement("h5");
+    label.textContent = currency.currency || "Moeda não informada";
+    const metrics = detailMetrics([
+      ["Receitas",money(currency.income,currency.currency)],
+      ["Despesas",money(currency.expenses,currency.currency)],
+      ["Saldo do período",currency.net==null?"Indisponível":money(currency.net,currency.currency)],
+      ["Pagamentos de fatura",money(currency.card_payments,currency.currency)],
+      ["Ajustes pendentes",currency.unresolved]
+    ]);
+    card.append(label,metrics);
+    wrapper.append(card);
+  }
+  return wrapper;
 }
 
 function notice(text, kind = "") {
@@ -248,6 +328,7 @@ function renderFinance(data) {
   target.replaceChildren();
   const states = { ready: "DADOS VERIFICADOS", partial: "DADOS PARCIAIS", not_authorized: "SEM ACESSO", unavailable: "INDISPONÍVEL" };
   el("#finance-state").textContent = states[finance.state] || "STATUS DESCONHECIDO";
+  el("#finance-meta").textContent = "";
   const monthSelect=el("#finance-month-select");
   const months=Array.isArray(finance.available_months)?finance.available_months:[];
   monthSelect.replaceChildren();
@@ -268,15 +349,11 @@ function renderFinance(data) {
   if (Array.isArray(finance.unavailable) && finance.unavailable.length) target.append(notice(`Seções que não puderam ser verificadas: ${finance.unavailable.join(", ")}.`, "warning"));
   if (Array.isArray(finance.warnings)) for (const warning of finance.warnings) target.append(notice(warning, "warning"));
 
-  const currencies = finance.currencies || [];
-  detailBlock(target, "Resumo por moeda", detailTable(currencies, [
-    { label: "Moeda", value: "currency" },
-    { label: "Receitas", value: r => money(r.income, r.currency) },
-    { label: "Despesas", value: r => money(r.expenses, r.currency) },
-    { label: "Pagamentos de fatura", value: r => money(r.card_payments, r.currency) },
-    { label: "Saldo do período", value: r => r.net == null ? "Indisponível" : money(r.net, r.currency) },
-    { label: "Ajustes pendentes", value: "unresolved" },
-  ]));
+  const sections = createSubtabs(target,"finance",[
+    ["summary","Resumo"],["accounts","Contas"],["transactions","Lançamentos"],
+    ["cards","Cartões"],["invoices","Faturas"],["installments","Parcelas"]
+  ]);
+  detailBlock(sections.summary,"Resumo por moeda",financeCurrencyCards(finance.currencies));
   const closure = finance.closure;
   const closeSummary = document.createElement("ul");
   closeSummary.className = "detail-list";
@@ -287,26 +364,26 @@ function renderFinance(data) {
     ["Dias pendentes", closure?.pending_count ?? "Não informado"],
   ];
   for (const [label, value] of closureRows) { const li=document.createElement("li");const strong=document.createElement("strong");strong.textContent=label+": ";li.append(strong,document.createTextNode(String(value)));closeSummary.append(li); }
-  detailBlock(target, "Fechamento diário", closeSummary);
-  detailBlock(target, "Dias anteriores pendentes", detailTable(closure?.pending, [
+  detailBlock(sections.summary, "Fechamento diário", closeSummary);
+  detailBlock(sections.summary, "Dias anteriores pendentes", detailTable(closure?.pending, [
     { label: "Data", value: "date" }, { label: "Situação", value: r => prettyStatus(r.status) }, { label: "Registro", value: r => prettyStatus(r.recorded) },
   ]));
-  detailBlock(target, "Saldos verificados por conta", detailTable(finance.balances, [
+  detailBlock(sections.accounts, "Saldos verificados por conta", detailTable(finance.balances, [
     { label: "Conta", value: "account" }, { label: "Saldo", value: r => money(r.amount, r.currency) }, { label: "Moeda", value: "currency" }, { label: "Data", value: "date" }, { label: "Horário", value: "time" },
   ]));
-  detailBlock(target, "Lançamentos do período", filteredTable(finance.transactions, [
+  detailBlock(sections.transactions, "Lançamentos do período", filteredTable(finance.transactions, [
     { label: "Data", value: "date" }, { label: "Tipo", value: r => prettyStatus(r.type) }, { label: "Categoria", value: "category" }, { label: "Origem", value: "from" }, { label: "Destino", value: "to" }, { label: "Valor", value: r => money(r.amount, r.currency) }, { label: "Status", value: r => prettyStatus(r.status) },
   ], "Nenhum lançamento no período disponível.", [{label:"mês",value:r=>r.date?.slice(0,7)},{label:"categoria",value:r=>r.category},{label:"status",value:r=>prettyStatus(r.status)}]));
-  detailBlock(target, "Cartões", filteredTable(finance.cards, [
+  detailBlock(sections.cards, "Cartões", filteredTable(finance.cards, [
     { label: "Cartão", value: "card" }, { label: "Limite", value: r => money(r.limit, r.currency) }, { label: "Disponível informado", value: r => money(r.available, r.currency) }, { label: "Status", value: r => prettyStatus(r.status) }, { label: "Referência", value: "date" },
   ], "Nenhum cartão disponível.", [{label:"status",value:r=>prettyStatus(r.status)}]));
-  detailBlock(target, "Compras no cartão", filteredTable(finance.purchases, [
+  detailBlock(sections.cards, "Compras no cartão", filteredTable(finance.purchases, [
     { label: "Cartão", value: "card" }, { label: "Data", value: "date" }, { label: "Categoria", value: "category" }, { label: "Valor", value: r => money(r.amount, r.currency) }, { label: "Parcelas", value: "installments" }, { label: "Origem", value: "origin" }, { label: "Status", value: r => prettyStatus(r.status) },
   ], "Nenhuma compra de cartão disponível.", [{label:"cartão",value:r=>r.card},{label:"mês",value:r=>r.date?.slice(0,7)},{label:"categoria",value:r=>r.category},{label:"status",value:r=>prettyStatus(r.status)}]));
-  detailBlock(target, "Faturas", filteredTable(finance.invoices, [
+  detailBlock(sections.invoices, "Faturas", filteredTable(finance.invoices, [
     { label: "Cartão", value: "card" }, { label: "Competência", value: "month" }, { label: "Vencimento", value: "due" }, { label: "Total", value: r => money(r.total, r.currency) }, { label: "Status", value: r => prettyStatus(r.status) },
   ], "Nenhuma fatura disponível.", [{label:"cartão",value:r=>r.card},{label:"mês",value:r=>r.month},{label:"status",value:r=>prettyStatus(r.status)}]));
-  detailBlock(target, "Parcelas", filteredTable(finance.installments, [
+  detailBlock(sections.installments, "Parcelas", filteredTable(finance.installments, [
     { label: "Cartão", value: "card" }, { label: "Competência", value: "month" }, { label: "Vencimento", value: "due" }, { label: "Parcela", value: "number" }, { label: "Valor", value: r => money(r.amount, r.currency) }, { label: "Status", value: r => prettyStatus(r.status) },
   ], "Nenhuma parcela disponível.", [{label:"cartão",value:r=>r.card},{label:"mês",value:r=>r.month},{label:"status",value:r=>prettyStatus(r.status)}]));
 }
@@ -317,18 +394,19 @@ function renderEnglish(data, meta) {
   target.replaceChildren();
   const check = meta.source_checks?.ingles?.state;
   el("#english-source-state").textContent = check === "head_matched" ? "FONTE CONFERIDA" : check === "not_authorized" ? "FONTE SEM ACESSO" : "RESUMO DO CACHE";
-  detailBlock(target, "Hoje", detailMetrics([
+  const sections = createSubtabs(target,"english",[["today","Hoje"],["history","Histórico"],["vocabulary","Vocabulário"]]);
+  detailBlock(sections.today, "Hoje", detailMetrics([
     ["Minutos registrados", english.minutes], ["Meta diária", english.goal == null ? null : `${english.goal} min`], ["Faltam", english.remaining == null ? null : `${english.remaining} min`], ["Sessões", english.sessions], ["Saldo devedor", english.debt_minutes == null ? null : `${english.debt_minutes} min`], ["Nível registrado", english.level],
   ]));
   const todayNotes = document.createElement("ul");
   todayNotes.className = "detail-list";
   for (const [label,value] of [["Próximo conteúdo",english.next],["Situação do registro",prettyStatus(english.record_status)],["Dia encerrado",english.day_closed == null ? "Não informado" : english.day_closed ? "Sim" : "Não"],["Tempo estimado",english.estimated == null ? "Não informado" : english.estimated ? "Sim" : "Não"]]) {const li=document.createElement("li");const strong=document.createElement("strong");strong.textContent=label+": ";li.append(strong,document.createTextNode(String(value ?? "Não informado")));todayNotes.append(li);}
-  detailBlock(target, "Registro e continuidade", todayNotes);
+  detailBlock(sections.today, "Registro e continuidade", todayNotes);
   const previous = english.previous_day || {};
-  detailBlock(target, `Dia anterior${previous.date ? ` · ${previous.date}` : ""}`, detailMetrics([
+  detailBlock(sections.today, `Dia anterior${previous.date ? ` · ${previous.date}` : ""}`, detailMetrics([
     ["Minutos", previous.minutes == null ? null : `${previous.minutes} min`], ["Sessões", previous.sessions], ["Restantes", previous.remaining == null ? null : `${previous.remaining} min`], ["Tempo estimado", previous.estimated == null ? null : previous.estimated ? "Sim" : "Não"],
   ]));
-  target.append(notice("Esta visão usa os indicadores pedagógicos resumidos e validados pelo PERSONAL-OS. O histórico bruto das aulas não é copiado para o Pages."));
+  sections.today.append(notice("Esta visão usa os indicadores pedagógicos resumidos e validados pelo PERSONAL-OS. O histórico bruto das aulas não é copiado para o Pages."));
 }
 
 const CAREER_LABELS = {
@@ -341,39 +419,43 @@ function renderCareer(data, meta) {
   target.replaceChildren();
   const check = meta.source_checks?.carreira?.state;
   el("#career-source-state").textContent = check === "head_matched" ? "FONTE CONFERIDA" : check === "not_authorized" ? "FONTE SEM ACESSO" : "RESUMO DO CACHE";
-  if (check === "not_authorized") target.append(notice("Exibindo o resumo do cache central. A sessão atual não conseguiu conferir a fonte privada de carreira. Os dados não foram revalidados diretamente.", "warning"));
+  if (check === "not_authorized") target.append(notice("Exibindo o resumo do cache central. A sessão atual não conseguiu conferir a fonte privada de carreira. Os dados não foram revalidados diretamente. Confira os repositórios selecionados na instalação da App BussolaAlyson no GitHub, sem ampliar a permissão de escrita. Depois, encerre a sessão e entre novamente.", "warning"));
   else if (check === "head_changed") target.append(notice("A fonte de carreira mudou desde o último registro central. O resumo abaixo pode estar desatualizado.", "warning"));
   else if (check !== "head_matched") target.append(notice("Não foi possível revalidar a fonte de carreira nesta leitura. Os dados abaixo vêm do cache central.", "warning"));
-  detailBlock(target, "Visão geral", detailMetrics([
+  const sections = createSubtabs(target,"career",[["summary","Resumo"],["companies","Empresas"],["applications","Candidaturas"],["saved","Oportunidades"],["documents","Documentos"]]);
+  detailBlock(sections.summary, "Visão geral", detailMetrics([
     ["Oportunidades ativas", career.active], ["Empregadores distintos", career.distinct_employers], ["Em preparação", career.preparing_count], ["Entrevistas confirmadas", career.confirmed_interviews], ["Registros formais pendentes", career.formal_registrations_pending], ["Destinatários pendentes", career.application_recipients_pending],
   ]));
-  detailBlock(target, "Empresas acompanhadas", filteredTable(career.companies, [
+  detailBlock(sections.companies, "Empresas acompanhadas", filteredTable(career.companies, [
     { label: "Empresa", value: "name" }, { label: "Situação registrada", value: r => prettyStatus(r.status) },
   ], "A lista de empresas não está disponível no resumo atual.", [{label:"situação",value:r=>prettyStatus(r.status)}]));
-  detailBlock(target, "Candidaturas em preparação", filteredTable(career.preparing_companies, [
+  detailBlock(sections.applications, "Candidaturas em preparação", filteredTable(career.preparing_companies, [
     { label: "Empresa", value: "name" }, { label: "Etapas", value: r => `${r.steps_done ?? "—"} / ${r.steps_total ?? "—"}` }, { label: "Currículo", value: "cv_version" }, { label: "Status", value: r => prettyStatus(r.status) },
   ], "Nenhuma candidatura em preparação registrada.", [{label:"situação",value:r=>prettyStatus(r.status)}]));
   const visa = career.visa_distribution || {};
   const saved = career.saved_opportunities || {};
-  detailBlock(target, "Distribuição e oportunidades salvas", detailMetrics([
+  detailBlock(sections.saved, "Distribuição e oportunidades salvas", detailMetrics([
     ["Referências nos EUA", career.references_us], ["Flórida", career.florida], ["Outros estados", career.other_states], ["Fora do filtro geográfico", career.reserve_outside_filter], ["H-2B", visa.h2b], ["H-2A", visa.h2a], ["Total salvo", saved.saved_count], ["Referências totais", saved.total_references],
   ]));
   const savedDetails = document.createElement("ul");savedDetails.className="detail-list";
   for (const [label,value] of [["Por estado",saved.by_state],["Por visto",saved.by_visa],["Prioridade proposta",career.reserve_priority_proposed]]) {const li=document.createElement("li");const strong=document.createElement("strong");strong.textContent=label+": ";li.append(strong,document.createTextNode(Array.isArray(value) ? value.join(" · ") || "Não informado" : value ? Object.entries(value).map(([k,v])=>`${k}: ${v}`).join(" · ") : "Não informado"));savedDetails.append(li);}
-  detailBlock(target, "Detalhe das oportunidades salvas", savedDetails);
+  detailBlock(sections.saved, "Detalhe das oportunidades salvas", savedDetails);
   const returns = career.returns || {};
-  detailBlock(target, "Retornos e contatos", detailMetrics([["Humanos",returns.human],["Automáticos",returns.automatic],["Sem resposta",returns.no_reply]]));
-  detailBlock(target, "Preparação documental e de candidaturas", detailMetrics(Object.entries(career.additional_metrics || {}).map(([key,value])=>[CAREER_LABELS[key] || key.replaceAll("_"," "),value])));
-  if (career.landscaping_english_plan) detailBlock(target, "Plano de inglês para o trabalho", notice(career.landscaping_english_plan));
-  const policy = document.createElement("p");policy.textContent=career.first_contact_policy || "Política de primeiro contato não informada.";detailBlock(target,"Política de primeiro contato",policy);
+  detailBlock(sections.applications, "Retornos e contatos", detailMetrics([["Humanos",returns.human],["Automáticos",returns.automatic],["Sem resposta",returns.no_reply]]));
+  detailBlock(sections.documents, "Preparação documental e de candidaturas", detailMetrics(Object.entries(career.additional_metrics || {}).map(([key,value])=>[CAREER_LABELS[key] || key.replaceAll("_"," "),value])));
+  if (career.landscaping_english_plan) detailBlock(sections.documents, "Plano de inglês para o trabalho", notice(career.landscaping_english_plan));
+  const policy = document.createElement("p");policy.textContent=career.first_contact_policy || "Política de primeiro contato não informada.";detailBlock(sections.applications,"Política de primeiro contato",policy);
   target.append(notice("O painel mostra indicadores e status autorizados. Currículos e documentos pessoais não são copiados para o Pages."));
 }
 
 function renderEnglishHistory(history) {
-  const target=el("#english-details");
+  const target=el("#english-subpanel-history");
+  const vocabulary=el("#english-subpanel-vocabulary");
   const state=history?.state;
   if(state!=="ready"){
-    target.append(notice(state==="not_authorized"?"O histórico detalhado ainda não está autorizado. O resumo do painel continua disponível.":"Histórico detalhado indisponível nesta leitura; confira a aba Sincronização." ,"warning"));
+    const message=state==="not_authorized"?"O histórico detalhado ainda não está autorizado. O resumo do painel continua disponível.":"Histórico detalhado indisponível nesta leitura; confira a aba Sincronização.";
+    target.append(notice(message,"warning"));
+    vocabulary.append(notice(message,"warning"));
     return;
   }
   detailBlock(target,"Histórico consolidado",detailMetrics([
@@ -382,7 +464,7 @@ function renderEnglishHistory(history) {
   detailBlock(target,"Sessões recentes",filteredTable(history.sessions,[
     {label:"Data",value:"date"},{label:"Sessão",value:"session"},{label:"Duração",value:r=>r.minutes==null?"Não informada":`${r.minutes} min`},{label:"Tema",value:"topic"},
   ],"Nenhuma sessão registrada.",[{label:"mês",value:r=>r.date?.slice(0,7)}]));
-  detailBlock(target,"Vocabulário e revisão",filteredTable(history.vocabulary,[
+  detailBlock(vocabulary,"Vocabulário e revisão",filteredTable(history.vocabulary,[
     {label:"Expressão",value:"expression"},{label:"Tradução",value:"translation"},{label:"Situação",value:r=>prettyStatus(r.status)},{label:"Próxima revisão",value:"next_review"},
   ],"Nenhum item de vocabulário registrado.",[{label:"situação",value:r=>prettyStatus(r.status)}]));
   if(history.unknown_duration_count)target.append(notice(`${history.unknown_duration_count} sessão(ões) não têm duração numérica no registro; o total não representa essas sessões.`,"warning"));
@@ -534,6 +616,9 @@ async function apiGet(path) {
 
 async function logout() {
   const token = accessToken;
+  requestEpoch++;
+  accessToken = "";
+  clearDashboard();
   el("#login-button").disabled = true;
   setMessage("Encerrando a sessão e limpando o painel…");
   try {
@@ -591,19 +676,27 @@ el("#repo-form").addEventListener("submit", async (event) => {
   try { repository = normalizePanelRepository(el("#repo-input").value); }
   catch (error) { setMessage(error.message, "error"); return; }
 
+  const epoch = ++requestEpoch;
+  const sessionToken = accessToken;
   el("#load-button").disabled = true;
   el("#refresh-button").disabled = true;
   el("#refresh-button").textContent = "Atualizando…";
   setMessage("Validando acesso e integridade do painel…");
   if (el("#dashboard").hidden) clearDashboard();
   try {
-    if (expiresAt && Date.now() >= expiresAt) throw new Error("A sessão do GitHub expirou. Entre novamente.");
+    if (expiresAt && Date.now() >= expiresAt) {
+      setUnauthenticated("A sessão do GitHub expirou. Entre novamente.");
+      setMessage("A sessão do GitHub expirou. Entre novamente.","error");
+      return;
+    }
     const query = new URLSearchParams({ repository });
     if(selectedFinanceMonth)query.set("month",selectedFinanceMonth);
     const { response, body } = await apiGet("/panel?" + query);
+    if (epoch !== requestEpoch || accessToken !== sessionToken || document.hidden) return;
     if (response.status === 401) {
       setUnauthenticated("A sessão do GitHub expirou. Entre novamente.");
-      throw new Error("Entre novamente com GitHub para continuar.");
+      setMessage("Entre novamente com GitHub para continuar.","error");
+      return;
     }
     if (body.state === "stale") throw new Error("O cache do repositório está desatualizado ou inconsistente. Atualize o PERSONAL-OS e tente novamente.");
     if (!response.ok || body.state !== "ready") {
@@ -613,16 +706,19 @@ el("#repo-form").addEventListener("submit", async (event) => {
     renderPanel(body, repository);
     setMessage("Leitura concluída. Nenhum arquivo foi alterado.", "success");
   } catch (error) {
-    setMessage(error.message || "Não foi possível carregar o painel.", "error");
+    if (epoch === requestEpoch) setMessage(error.message || "Não foi possível carregar o painel.", "error");
   } finally {
-    el("#load-button").disabled = !accessToken;
-    el("#refresh-button").disabled = !accessToken;
-    el("#refresh-button").textContent = "Atualizar painel";
+    if (epoch === requestEpoch) {
+      el("#load-button").disabled = !accessToken;
+      el("#refresh-button").disabled = !accessToken;
+      el("#refresh-button").textContent = "Atualizar painel";
+    }
   }
 });
 
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
+    requestEpoch++;
     clearDashboard();
     if (accessToken) setMessage("Painel ocultado enquanto esta aba está em segundo plano.");
   } else if (accessToken && el("#repo-input").value.trim()) {
@@ -631,6 +727,8 @@ document.addEventListener("visibilitychange", () => {
 });
 
 window.addEventListener("pagehide", () => {
+  requestEpoch++;
+  activeSubtabs.clear();
   accessToken = "";
   login = "";
   expiresAt = 0;

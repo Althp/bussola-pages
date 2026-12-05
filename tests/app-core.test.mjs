@@ -43,7 +43,7 @@ test("PWA tem manifesto instalável e ícones PNG nos tamanhos exigidos", () => 
 
 test("service worker mantém cache limitado ao shell estático e não atende APIs externas", () => {
   const sw=readFileSync(new URL("../sw.js",import.meta.url),"utf8");
-  assert.match(sw,/bussola-pages-shell-v5/);
+  assert.match(sw,/bussola-pages-shell-v6/);
   assert.match(sw,/request\.method !== "GET"/);
   assert.match(sw,/url\.origin !== self\.location\.origin/);
   assert.match(sw,/request\.mode === "navigate"/);
@@ -85,4 +85,16 @@ test("tabelas e controles ficam contidos no painel responsivo",()=>{
   assert.match(app,/Deslize a tabela para ver todas as colunas/);
   assert.match(app,/classList\.add\("numeric-cell"\)/);
   assert.match(app,/Os dados não foram revalidados diretamente/);
+});
+
+test("subabas e cartões preservam os dados e estado de seleção",()=>{
+  const app=readFileSync(new URL("../app.js",import.meta.url),"utf8");
+  const css=readFileSync(new URL("../styles.css",import.meta.url),"utf8");
+  assert.match(app,/createSubtabs\(target,"finance"/);
+  assert.match(app,/createSubtabs\(target,"english"/);
+  assert.match(app,/createSubtabs\(target,"career"/);
+  assert.match(app,/financeCurrencyCards\(finance.currencies\)/);
+  assert.match(app,/activeSubtabs\.clear\(\)/);
+  assert.match(css,/\.subpanel\[hidden\]\{display:none\}/);
+  assert.match(app,/epoch !== requestEpoch \|\| accessToken !== sessionToken \|\| document.hidden/);
 });

@@ -26,11 +26,24 @@ jobs:
           node --check app.js
           node --check src/app-core.js
           node --check config.js
+      - name: Browser smoke tests (mobile and desktop)
+        env:
+          PLAYWRIGHT_DIR: ${{ runner.temp }}/bussola-browser
+        run: |
+          npm install --prefix "$PLAYWRIGHT_DIR" --no-audit --no-fund playwright@1.56.1
+          "$PLAYWRIGHT_DIR/node_modules/.bin/playwright" install --with-deps chromium webkit
+          node scripts/browser-smoke.mjs
+      - name: Stage public shell only
+        run: |
+          mkdir -p _site/src _site/assets
+          cp index.html styles.css app.js config.js sw.js manifest.webmanifest _site/
+          cp src/app-core.js _site/src/
+          cp assets/icon-192.png assets/icon-512.png assets/icon.svg _site/assets/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
           name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
-          path: .
+          path: _site
       - name: Deploy
         uses: actions/deploy-pages@v4
         with:
