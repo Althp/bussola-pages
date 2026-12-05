@@ -37,3 +37,7 @@ Requer Node.js 22 ou superior. Execute `npm test` para validar o parser de repos
 - Carreira: o Worker confere metadados e HEAD de `Althp/Curriculos` com o token do usuário. A leitura pelo conector ChatGPT não valida essa autorização. Se o status for sem acesso, confira a instalação da App BussolaAlyson e os repositórios selecionados no GitHub (somente leitura), reautentique e atualize. O resumo do cache permanece identificado como não reconferido.
 - Respostas de leituras iniciadas antes de logout ou ocultação da aba não podem repopular o painel. A sessão continua somente em memória.
 - A homologação automatizada usa dados fictícios e perfis de navegadores móveis; autenticação real, Safari iOS e instalação PWA em dispositivos físicos exigem confirmação manual.
+
+## Preferências locais
+
+Somente a URL canônica do repositório autorizado é salva em `localStorage`, após uma leitura validada. O link é restaurado ao reabrir o app, inclusive após sair; o login continua obrigatório. Tokens e registros privados não são persistidos. Limpar os dados do site remove a preferência. O navegador pode bloquear ou apagar o armazenamento. O viewport limita zoom por gesto onde suportado e campos de toque usam fonte de 16px para evitar zoom automático; Safari e recursos de acessibilidade podem ignorar a restrição.

@@ -82,7 +82,12 @@ try {
       await page.locator("#login-button").click();
       await page.locator("#dashboard").waitFor({state:"hidden"});
       assert.equal(await page.locator("#career-details").innerText(),"");
-      assert.equal(await page.evaluate(()=>localStorage.length+sessionStorage.length),0);
+      assert.deepEqual(await page.evaluate(()=>({local:Object.entries(localStorage),session:sessionStorage.length})),{local:[["bussola.repository.v1","https://github.com/Althp/PERSONAL-OS"]],session:0});
+      await page.reload();
+      assert.equal(await page.locator("#repo-input").inputValue(),"https://github.com/Althp/PERSONAL-OS");
+      assert.equal(await page.locator("#dashboard").isHidden(),true);
+      assert.equal(await page.locator("#load-button").isDisabled(),true);
+      assert.match(await page.locator("#login-button").innerText(),/Entrar com GitHub/);
       assert.deepEqual(errors,[]);
       await context.close();
       console.log("PASS "+name);

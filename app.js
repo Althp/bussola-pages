@@ -15,6 +15,24 @@ let selectedFinanceMonth = "";
 let activeTabId = "tab-overview";
 const activeSubtabs = new Map();
 let requestEpoch = 0;
+const REPO_STORAGE_KEY = "bussola.repository.v1";
+
+// Only the canonical, allowlisted repository URL may be persisted.
+function rememberRepository(repository) {
+  try {
+    const allowed = normalizePanelRepository(repository);
+    localStorage.setItem(REPO_STORAGE_KEY, "https://github.com/" + allowed);
+  } catch { /* Storage may be disabled by the browser. */ }
+}
+function restoreRepository() {
+  try {
+    const saved = localStorage.getItem(REPO_STORAGE_KEY);
+    if (saved) el("#repo-input").value = "https://github.com/" + normalizePanelRepository(saved);
+  } catch {
+    try { localStorage.removeItem(REPO_STORAGE_KEY); } catch {}
+  }
+}
+restoreRepository();
 
 function setMessage(message, kind = "") {
   const box = el("#message");
@@ -579,7 +597,7 @@ function beginLogin() {
     el("#load-button").disabled = false;
     el("#device-box").hidden = true;
     el("#auth-state").textContent = "Conectado como " + login + " · sessão mantida só nesta aba";
-    setMessage("Login concluído. Informe o link do repositório autorizado.", "success");
+    setMessage(el("#repo-input").value.trim() ? "Login concluído. Link lembrado neste dispositivo; toque em Carregar painel." : "Login concluído. Informe o link do repositório autorizado.", "success");
   };
 
   window.addEventListener("message", onMessage);
@@ -704,6 +722,7 @@ el("#repo-form").addEventListener("submit", async (event) => {
       throw new Error("O Worker não conseguiu validar o painel. Tente novamente mais tarde.");
     }
     renderPanel(body, repository);
+    rememberRepository(repository);
     setMessage("Leitura concluída. Nenhum arquivo foi alterado.", "success");
   } catch (error) {
     if (epoch === requestEpoch) setMessage(error.message || "Não foi possível carregar o painel.", "error");

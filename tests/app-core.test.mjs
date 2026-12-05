@@ -43,7 +43,7 @@ test("PWA tem manifesto instalável e ícones PNG nos tamanhos exigidos", () => 
 
 test("service worker mantém cache limitado ao shell estático e não atende APIs externas", () => {
   const sw=readFileSync(new URL("../sw.js",import.meta.url),"utf8");
-  assert.match(sw,/bussola-pages-shell-v6/);
+  assert.match(sw,/bussola-pages-shell-v7/);
   assert.match(sw,/request\.method !== "GET"/);
   assert.match(sw,/url\.origin !== self\.location\.origin/);
   assert.match(sw,/request\.mode === "navigate"/);
@@ -97,4 +97,17 @@ test("subabas e cartões preservam os dados e estado de seleção",()=>{
   assert.match(app,/activeSubtabs\.clear\(\)/);
   assert.match(css,/\.subpanel\[hidden\]\{display:none\}/);
   assert.match(app,/epoch !== requestEpoch \|\| accessToken !== sessionToken \|\| document.hidden/);
+});
+
+test("somente o link autorizado é persistido e o zoom acidental é limitado",()=>{
+  const app=readFileSync(new URL("../app.js",import.meta.url),"utf8");
+  const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
+  const css=readFileSync(new URL("../styles.css",import.meta.url),"utf8");
+  assert.equal([...app.matchAll(/localStorage\.setItem\(/g)].length,1);
+  assert.match(app,/localStorage\.setItem\(REPO_STORAGE_KEY, "https:\/\/github\.com\/" \+ allowed\)/);
+  assert.match(app,/normalizePanelRepository\(saved\)/);
+  assert.match(app,/renderPanel\(body, repository\);\s*rememberRepository\(repository\)/);
+  assert.match(html,/maximum-scale=1, user-scalable=no/);
+  assert.match(css,/touch-action:pan-x pan-y/);
+  assert.doesNotMatch(app,/sessionStorage\.setItem/);
 });
