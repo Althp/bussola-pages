@@ -1,0 +1,46 @@
+:root{color-scheme:light;--ink:#20382f;--muted:#75857d;--green:#327058;--pale:#e9f1ed;--border:#e2e9e5;--surface:#fff;--bg:#f5f7f6}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+.shell{max-width:1120px;margin:0 auto;padding:28px 28px 20px}
+.topbar,.brand,.account,.section-heading,.input-row{display:flex;align-items:center}
+.topbar,.section-heading{justify-content:space-between;gap:18px}
+.topbar{padding:0 0 26px;border-bottom:1px solid var(--border)}
+.brand{gap:11px;text-decoration:none;color:inherit}
+.brand-mark{display:grid;place-items:center;width:40px;height:40px;border-radius:13px;background:#dcebe3;color:var(--green);font-size:23px}
+.brand strong,.brand small{display:block}
+.brand strong{font-size:16px}.brand small{margin-top:3px;color:var(--muted);font-size:9px;letter-spacing:1.3px}
+.account{gap:13px}.account span{font-size:12px;color:var(--muted)}
+.button{border:0;border-radius:10px;padding:11px 16px;font-family:inherit;font-size:12px;font-weight:600;cursor:pointer}
+.button.primary{background:var(--green);color:#fff}.button:disabled{opacity:.48;cursor:not-allowed}
+.intro{padding:38px 0 28px;max-width:680px}
+.eyebrow{margin:0 0 8px;color:#71907f;font-size:9px;font-weight:700;letter-spacing:1.3px}
+h1,h2,h3,p{margin-top:0}
+h1{margin-bottom:10px;font-size:clamp(29px,5vw,42px);letter-spacing:-1.6px}
+.intro>p:last-child{max-width:620px;color:#6d7e75;font-size:14px;line-height:1.7}
+.panel{border:1px solid var(--border);border-radius:16px;background:var(--surface);padding:21px}
+.connection-card{margin-bottom:30px}
+.section-heading{margin-bottom:18px}.section-heading h2{margin:0;font-size:18px}
+.badge{border:1px solid #d9e8df;border-radius:20px;padding:7px 10px;color:#49755f;font-size:8px;font-weight:700;letter-spacing:.9px}
+label{display:block;margin-bottom:8px;font-size:11px;font-weight:600}
+.input-row{gap:10px}
+input{min-width:0;flex:1;border:1px solid #dbe4de;border-radius:10px;background:#fff;padding:12px 13px;color:var(--ink);font-family:inherit;font-size:13px}
+input:focus{outline:3px solid #d7e9df;border-color:#88aa96}
+.hint,.muted{color:var(--muted);font-size:10px;line-height:1.6}
+.hint{margin:8px 0 0}
+.device-box{margin-top:18px;padding:17px;border:1px solid #dce9e1;border-radius:12px;background:#f6faf7}
+.device-box p{margin-bottom:8px;font-size:12px}.device-box a{color:#286b4d;font-size:12px;font-weight:600}
+.device-code{font-size:27px!important;font-weight:800;letter-spacing:5px;color:var(--green)}
+.message{min-height:16px;margin:14px 0 0;color:var(--muted);font-size:11px}
+.message.error{color:#a2443e}.message.success{color:#347556}
+.dashboard-heading{margin:10px 0 14px}.source-meta{margin:0;color:var(--muted);font-size:10px;text-align:right}
+.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:14px}
+.metric{display:grid;gap:5px;border:1px solid var(--border);border-radius:14px;background:#fff;padding:16px}
+.metric strong{font-size:23px;letter-spacing:-.5px}.metric span{color:var(--muted);font-size:10px}
+.lower-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.lower-grid h3{margin-bottom:13px;font-size:16px}
+.list{display:grid;gap:9px;margin:0;padding:0;list-style:none}
+.list li{border-left:3px solid #a7c6b2;padding:2px 0 2px 10px;color:#40594c;font-size:11px;line-height:1.5;overflow-wrap:anywhere}
+.finance-line{font-size:13px;line-height:1.7}.verse{font-size:13px;line-height:1.7}
+footer{display:flex;justify-content:space-between;gap:16px;margin-top:27px;color:#829088;font-size:9px}
+@media(max-width:760px){.shell{padding:18px 16px}.topbar{align-items:flex-start}.account{align-items:flex-end;flex-direction:column}.account span{text-align:right}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.lower-grid{grid-template-columns:1fr}.section-heading{align-items:flex-start}.source-meta{max-width:48%;line-height:1.5}}
+@media(max-width:430px){.input-row{align-items:stretch;flex-direction:column}.input-row .button{width:100%}.metrics{gap:8px}.metric{padding:13px}.metric strong{font-size:20px}footer{flex-direction:column}}
