@@ -65,6 +65,7 @@ function setUnauthenticated(message = "Sessão encerrada.") {
   el("#refresh-button").disabled = true;
   el("#auth-state").textContent = message;
   el("#device-box").hidden = true;
+  el(".connection-card").hidden = false;
   clearDashboard();
 }
 
@@ -390,6 +391,7 @@ function renderPanel(payload, repository) {
   const meta = payload.meta;
   if (!data || !meta) throw new Error("O Worker retornou um painel incompleto.");
 
+  const selectedTabId = document.getElementById(activeTabId) ? activeTabId : "tab-overview";
   clearDashboard();
   el("#dashboard").hidden = false;
   document.body.classList.add("dashboard-ready");
@@ -420,9 +422,10 @@ function renderPanel(payload, repository) {
   renderCareer(data, meta);
   renderEnglishHistory(data.english_history);
   renderSync(meta,data);
-  selectArea(activeTabId);
+  selectArea(selectedTabId);
   const checkedAt = meta.checked_at ? new Date(meta.checked_at) : new Date();
   el("#last-read-at").textContent = `Última leitura: ${Number.isNaN(checkedAt.valueOf()) ? "agora" : new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(checkedAt)}`;
+  el(".connection-card").hidden = true;
 }
 
 function makeNonce() {
@@ -576,7 +579,7 @@ el("#repo-form").addEventListener("submit", async (event) => {
   el("#refresh-button").disabled = true;
   el("#refresh-button").textContent = "Atualizando…";
   setMessage("Validando acesso e integridade do painel…");
-  clearDashboard();
+  if (el("#dashboard").hidden) clearDashboard();
   try {
     if (expiresAt && Date.now() >= expiresAt) throw new Error("A sessão do GitHub expirou. Entre novamente.");
     const query = new URLSearchParams({ repository });

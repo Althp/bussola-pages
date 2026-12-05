@@ -31,7 +31,7 @@ input:focus{outline:3px solid #d7e9df;border-color:#88aa96}
 .device-box{margin-top:18px;padding:17px;border:1px solid #dce9e1;border-radius:12px;background:#f6faf7}
 .device-box p{margin-bottom:8px;font-size:12px}.device-box a{color:#286b4d;font-size:12px;font-weight:600}
 .device-code{font-size:27px!important;font-weight:800;letter-spacing:5px;color:var(--green)}
-.message{min-height:16px;margin:14px 0 0;color:var(--muted);font-size:11px}
+.message{min-height:16px;margin:14px 0 0;color:var(--muted);font-size:11px}.message:empty{display:none}
 .message.error{color:#a2443e}.message.success{color:#347556}
 .dashboard-heading{margin:10px 0 14px}.source-meta{margin:0;color:var(--muted);font-size:10px;text-align:right}
 .refresh-tools{display:grid;justify-items:end;gap:6px}.last-read{margin:0;color:var(--muted);font-size:10px}
