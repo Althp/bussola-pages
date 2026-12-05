@@ -43,7 +43,7 @@ test("PWA tem manifesto instalável e ícones PNG nos tamanhos exigidos", () => 
 
 test("service worker mantém cache limitado ao shell estático e não atende APIs externas", () => {
   const sw=readFileSync(new URL("../sw.js",import.meta.url),"utf8");
-  assert.match(sw,/bussola-pages-shell-v4/);
+  assert.match(sw,/bussola-pages-shell-v5/);
   assert.match(sw,/request\.method !== "GET"/);
   assert.match(sw,/url\.origin !== self\.location\.origin/);
   assert.match(sw,/request\.mode === "navigate"/);
@@ -72,4 +72,17 @@ test("áreas do painel estão separadas em abas acessíveis sem IDs duplicados",
   assert.match(app,/classList\.add\("dashboard-ready"\)/);assert.match(app,/classList\.remove\("dashboard-ready"\)/);
   assert.match(app,/\.connection-card"\)\.hidden = true/);assert.match(app,/\.connection-card"\)\.hidden = false/);
   assert.match(app,/if \(el\("#dashboard"\)\.hidden\) clearDashboard\(\)/);
+});
+
+test("tabelas e controles ficam contidos no painel responsivo",()=>{
+  const css=readFileSync(new URL("../styles.css",import.meta.url),"utf8");
+  const app=readFileSync(new URL("../app.js",import.meta.url),"utf8");
+  assert.match(css,/\.detail-content,\.table-tools\{grid-template-columns:minmax\(0,1fr\)\}/);
+  assert.match(css,/\.table-wrap table\.compact-table\{min-width:0/);
+  assert.match(css,/td\.numeric-cell\{white-space:nowrap/);
+  assert.match(css,/\.shell\{width:100%\}/);
+  assert.match(app,/columns\.length <= 2/);
+  assert.match(app,/Deslize a tabela para ver todas as colunas/);
+  assert.match(app,/classList\.add\("numeric-cell"\)/);
+  assert.match(app,/Os dados não foram revalidados diretamente/);
 });

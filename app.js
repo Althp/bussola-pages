@@ -139,6 +139,12 @@ function detailTable(rows, columns, emptyText = "Nenhum registro disponível.") 
     return outer;
   }
   const table = document.createElement("table");
+  if (columns.length <= 2) table.classList.add("compact-table");
+  else {
+    outer.tabIndex = 0;
+    outer.setAttribute("role", "region");
+    outer.setAttribute("aria-label", "Tabela com rolagem horizontal");
+  }
   const head = document.createElement("thead");
   const headerRow = document.createElement("tr");
   for (const column of columns) {
@@ -155,13 +161,20 @@ function detailTable(rows, columns, emptyText = "Nenhum registro disponível.") 
       const cell = document.createElement("td");
       const value = typeof column.value === "function" ? column.value(row) : row?.[column.value];
       cell.textContent = value == null || value === "" ? "—" : String(value);
+      if (typeof value === "number" || /^(Receitas|Despesas|Pagamentos de fatura|Saldo(?: do período)?|Valor|Limite|Disponível informado|Total)$/i.test(column.label)) cell.classList.add("numeric-cell");
       tr.append(cell);
     }
     body.append(tr);
   }
   table.append(head, body);
   outer.append(table);
-  return outer;
+  if (columns.length <= 2) return outer;
+  const container = document.createElement("div");
+  const hint = document.createElement("p");
+  hint.className = "table-scroll-hint muted";
+  hint.textContent = "Deslize a tabela para ver todas as colunas.";
+  container.append(hint, outer);
+  return container;
 }
 
 function filteredTable(rows, columns, emptyText, filterSpecs = []) {
@@ -328,6 +341,9 @@ function renderCareer(data, meta) {
   target.replaceChildren();
   const check = meta.source_checks?.carreira?.state;
   el("#career-source-state").textContent = check === "head_matched" ? "FONTE CONFERIDA" : check === "not_authorized" ? "FONTE SEM ACESSO" : "RESUMO DO CACHE";
+  if (check === "not_authorized") target.append(notice("Exibindo o resumo do cache central. A sessão atual não conseguiu conferir a fonte privada de carreira. Os dados não foram revalidados diretamente.", "warning"));
+  else if (check === "head_changed") target.append(notice("A fonte de carreira mudou desde o último registro central. O resumo abaixo pode estar desatualizado.", "warning"));
+  else if (check !== "head_matched") target.append(notice("Não foi possível revalidar a fonte de carreira nesta leitura. Os dados abaixo vêm do cache central.", "warning"));
   detailBlock(target, "Visão geral", detailMetrics([
     ["Oportunidades ativas", career.active], ["Empregadores distintos", career.distinct_employers], ["Em preparação", career.preparing_count], ["Entrevistas confirmadas", career.confirmed_interviews], ["Registros formais pendentes", career.formal_registrations_pending], ["Destinatários pendentes", career.application_recipients_pending],
   ]));
