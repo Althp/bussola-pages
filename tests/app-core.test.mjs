@@ -43,7 +43,7 @@ test("PWA tem manifesto instalável e ícones PNG nos tamanhos exigidos", () => 
 
 test("service worker mantém cache limitado ao shell estático e não atende APIs externas", () => {
   const sw=readFileSync(new URL("../sw.js",import.meta.url),"utf8");
-  assert.match(sw,/bussola-pages-shell-v3/);
+  assert.match(sw,/bussola-pages-shell-v4/);
   assert.match(sw,/request\.method !== "GET"/);
   assert.match(sw,/url\.origin !== self\.location\.origin/);
   assert.match(sw,/request\.mode === "navigate"/);
@@ -63,6 +63,10 @@ test("áreas do painel estão separadas em abas acessíveis sem IDs duplicados",
   assert.equal(new Set(ids).size,ids.length,"IDs HTML devem ser únicos");
   assert.match(app,/ArrowRight/);assert.match(app,/ArrowLeft/);assert.match(app,/perPage=50/);assert.match(app,/Buscar nesta lista/);
   assert.match(css,/@media\(max-width:900px\)[\s\S]*?position:fixed[\s\S]*?bottom:0/);
+  assert.match(css,/\.table-tools\{[^}]*min-width:0/);
+  assert.match(css,/\.table-filters\{[^}]*min-width:0/);
+  assert.match(css,/grid-template-columns:minmax\(0,1fr\)/);
+  assert.match(css,/\.table-filters input\{[^}]*max-width:100%/);
   assert.match(css,/body\.dashboard-ready\{padding-bottom:/);
   assert.match(css,/\.message:empty\{display:none\}/);
   assert.match(app,/classList\.add\("dashboard-ready"\)/);assert.match(app,/classList\.remove\("dashboard-ready"\)/);
