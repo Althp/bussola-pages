@@ -10,6 +10,7 @@ let expiresAt = 0;
 let popup = null;
 let popupTimer = 0;
 let loginTimeout = 0;
+let installPrompt = null;
 
 function setMessage(message, kind = "") {
   const box = el("#message");
@@ -25,6 +26,14 @@ function clearDashboard() {
   el("#focus-empty").hidden = true;
   el("#events-empty").hidden = true;
   el("#finance-status").textContent = "";
+  el("#finance-state").textContent = "AGUARDANDO DADOS";
+  el("#finance-meta").textContent = "";
+  el("#finance-details").replaceChildren();
+  el("#english-details").replaceChildren();
+  el("#career-details").replaceChildren();
+  el("#english-source-state").textContent = "CACHE VERIFICADO";
+  el("#career-source-state").textContent = "CACHE VERIFICADO";
+  el("#last-read-at").textContent = "Última leitura: —";
   el("#verse-text").textContent = "";
   el("#verse-source").textContent = "";
   el("#source-meta").textContent = "";
@@ -46,6 +55,7 @@ function setUnauthenticated(message = "Sessão encerrada.") {
   el("#login-button").textContent = "Entrar com GitHub";
   el("#login-button").disabled = false;
   el("#load-button").disabled = true;
+  el("#refresh-button").disabled = true;
   el("#auth-state").textContent = message;
   el("#device-box").hidden = true;
   clearDashboard();
@@ -74,6 +84,203 @@ function renderList(target, items, empty, formatter) {
     target.append(li);
   }
   empty.hidden = rows.length > 0;
+}
+
+function detailBlock(target, title, content) {
+  const block = document.createElement("section");
+  block.className = "detail-block";
+  const heading = document.createElement("h4");
+  heading.textContent = title;
+  block.append(heading, content);
+  target.append(block);
+  return block;
+}
+
+function notice(text, kind = "") {
+  const node = document.createElement("p");
+  node.className = "status-note" + (kind ? " " + kind : "");
+  node.textContent = text;
+  return node;
+}
+
+function detailMetrics(rows) {
+  const grid = document.createElement("div");
+  grid.className = "detail-metrics";
+  for (const [label, value] of rows) {
+    const card = document.createElement("div");
+    card.className = "detail-metric";
+    const name = document.createElement("span");
+    name.textContent = label;
+    const number = document.createElement("strong");
+    number.textContent = value == null || value === "" ? "Não informado" : String(value);
+    card.append(name, number);
+    grid.append(card);
+  }
+  return grid;
+}
+
+function detailTable(rows, columns, emptyText = "Nenhum registro disponível.") {
+  const outer = document.createElement("div");
+  outer.className = "table-wrap";
+  const items = Array.isArray(rows) ? rows : [];
+  if (!items.length) {
+    const empty = document.createElement("p");
+    empty.className = "empty-table";
+    empty.textContent = emptyText;
+    outer.append(empty);
+    return outer;
+  }
+  const table = document.createElement("table");
+  const head = document.createElement("thead");
+  const headerRow = document.createElement("tr");
+  for (const column of columns) {
+    const cell = document.createElement("th");
+    cell.scope = "col";
+    cell.textContent = column.label;
+    headerRow.append(cell);
+  }
+  head.append(headerRow);
+  const body = document.createElement("tbody");
+  for (const row of items) {
+    const tr = document.createElement("tr");
+    for (const column of columns) {
+      const cell = document.createElement("td");
+      const value = typeof column.value === "function" ? column.value(row) : row?.[column.value];
+      cell.textContent = value == null || value === "" ? "—" : String(value);
+      tr.append(cell);
+    }
+    body.append(tr);
+  }
+  table.append(head, body);
+  outer.append(table);
+  return outer;
+}
+
+function money(value, currency) {
+  if (value == null || !/^[A-Z]{3}$/.test(currency || "")) return "—";
+  try { return new Intl.NumberFormat("pt-BR", { style: "currency", currency }).format(value); }
+  catch { return `${value} ${currency}`; }
+}
+
+function prettyStatus(value) {
+  return typeof value === "string" && value ? value.replaceAll("_", " ") : "Não informado";
+}
+
+function renderFinance(data) {
+  const finance = data.finance_summary || { state: "not_authorized" };
+  const target = el("#finance-details");
+  target.replaceChildren();
+  const states = { ready: "DADOS VERIFICADOS", partial: "DADOS PARCIAIS", not_authorized: "SEM ACESSO", unavailable: "INDISPONÍVEL" };
+  el("#finance-state").textContent = states[finance.state] || "STATUS DESCONHECIDO";
+  if (finance.state === "not_authorized" || finance.state === "unavailable" || !finance.state) {
+    target.append(notice(finance.state === "not_authorized"
+      ? "A fonte financeira não está autorizada para leitura nesta sessão."
+      : "Não foi possível consultar a fonte financeira agora.", "warning"));
+    return;
+  }
+  el("#finance-meta").textContent = `Competência ${finance.month || "não informada"} · ${finance.counts?.transactions ?? "—"} lançamentos · limite de exibição ${finance.row_limit ?? 200} registros por lista`;
+  if (finance.central_reference_match === false) target.append(notice("A fonte financeira mudou desde o registro de integridade. O resumo detalhado foi mantido, mas os indicadores de fechamento não foram conciliados.", "warning"));
+  const limited = Object.entries(finance.counts || {}).filter(([,count]) => Number.isFinite(count) && count > (finance.row_limit || 200)).map(([key]) => key);
+  if (limited.length) target.append(notice(`Algumas listas atingiram o limite de ${finance.row_limit || 200} linhas: ${limited.join(", ")}.`, "warning"));
+  if (Array.isArray(finance.unavailable) && finance.unavailable.length) target.append(notice(`Seções que não puderam ser verificadas: ${finance.unavailable.join(", ")}.`, "warning"));
+  if (Array.isArray(finance.warnings)) for (const warning of finance.warnings) target.append(notice(warning, "warning"));
+
+  const currencies = finance.currencies || [];
+  detailBlock(target, "Resumo por moeda", detailTable(currencies, [
+    { label: "Moeda", value: "currency" },
+    { label: "Receitas", value: r => money(r.income, r.currency) },
+    { label: "Despesas", value: r => money(r.expenses, r.currency) },
+    { label: "Pagamentos de fatura", value: r => money(r.card_payments, r.currency) },
+    { label: "Saldo do período", value: r => r.net == null ? "Indisponível" : money(r.net, r.currency) },
+    { label: "Ajustes pendentes", value: "unresolved" },
+  ]));
+  const closure = finance.closure;
+  const closeSummary = document.createElement("ul");
+  closeSummary.className = "detail-list";
+  const closureRows = [
+    ["Cobertura do fechamento", closure?.coverage_start ? `${closure.coverage_start} até ${closure.latest_date || finance.month || "—"}` : "Não informado"],
+    ["Último dia fechado", closure?.last_closed || "Não informado"],
+    ["Status do dia atual", prettyStatus(closure?.latest_status)],
+    ["Dias pendentes", closure?.pending_count ?? "Não informado"],
+  ];
+  for (const [label, value] of closureRows) { const li=document.createElement("li");const strong=document.createElement("strong");strong.textContent=label+": ";li.append(strong,document.createTextNode(String(value)));closeSummary.append(li); }
+  detailBlock(target, "Fechamento diário", closeSummary);
+  detailBlock(target, "Dias anteriores pendentes", detailTable(closure?.pending, [
+    { label: "Data", value: "date" }, { label: "Situação", value: r => prettyStatus(r.status) }, { label: "Registro", value: r => prettyStatus(r.recorded) },
+  ]));
+  detailBlock(target, "Saldos verificados por conta", detailTable(finance.balances, [
+    { label: "Conta", value: "account" }, { label: "Saldo", value: r => money(r.amount, r.currency) }, { label: "Moeda", value: "currency" }, { label: "Data", value: "date" }, { label: "Horário", value: "time" },
+  ]));
+  detailBlock(target, "Lançamentos do período", detailTable(finance.transactions, [
+    { label: "Data", value: "date" }, { label: "Tipo", value: r => prettyStatus(r.type) }, { label: "Categoria", value: "category" }, { label: "Origem", value: "from" }, { label: "Destino", value: "to" }, { label: "Valor", value: r => money(r.amount, r.currency) }, { label: "Status", value: r => prettyStatus(r.status) },
+  ], "Nenhum lançamento no período disponível."));
+  detailBlock(target, "Cartões", detailTable(finance.cards, [
+    { label: "Cartão", value: "card" }, { label: "Limite", value: r => money(r.limit, r.currency) }, { label: "Disponível informado", value: r => money(r.available, r.currency) }, { label: "Status", value: r => prettyStatus(r.status) }, { label: "Referência", value: "date" },
+  ]));
+  detailBlock(target, "Compras no cartão", detailTable(finance.purchases, [
+    { label: "Cartão", value: "card" }, { label: "Data", value: "date" }, { label: "Categoria", value: "category" }, { label: "Valor", value: r => money(r.amount, r.currency) }, { label: "Parcelas", value: "installments" }, { label: "Origem", value: "origin" }, { label: "Status", value: r => prettyStatus(r.status) },
+  ]));
+  detailBlock(target, "Faturas", detailTable(finance.invoices, [
+    { label: "Cartão", value: "card" }, { label: "Competência", value: "month" }, { label: "Vencimento", value: "due" }, { label: "Total", value: r => money(r.total, r.currency) }, { label: "Status", value: r => prettyStatus(r.status) },
+  ]));
+  detailBlock(target, "Parcelas", detailTable(finance.installments, [
+    { label: "Cartão", value: "card" }, { label: "Competência", value: "month" }, { label: "Vencimento", value: "due" }, { label: "Parcela", value: "number" }, { label: "Valor", value: r => money(r.amount, r.currency) }, { label: "Status", value: r => prettyStatus(r.status) },
+  ]));
+}
+
+function renderEnglish(data, meta) {
+  const english = data.english || {};
+  const target = el("#english-details");
+  target.replaceChildren();
+  const check = meta.source_checks?.ingles?.state;
+  el("#english-source-state").textContent = check === "head_matched" ? "FONTE CONFERIDA" : check === "not_authorized" ? "FONTE SEM ACESSO" : "RESUMO DO CACHE";
+  detailBlock(target, "Hoje", detailMetrics([
+    ["Minutos registrados", english.minutes], ["Meta diária", english.goal == null ? null : `${english.goal} min`], ["Faltam", english.remaining == null ? null : `${english.remaining} min`], ["Sessões", english.sessions], ["Saldo devedor", english.debt_minutes == null ? null : `${english.debt_minutes} min`], ["Nível registrado", english.level],
+  ]));
+  const todayNotes = document.createElement("ul");
+  todayNotes.className = "detail-list";
+  for (const [label,value] of [["Próximo conteúdo",english.next],["Situação do registro",prettyStatus(english.record_status)],["Dia encerrado",english.day_closed == null ? "Não informado" : english.day_closed ? "Sim" : "Não"],["Tempo estimado",english.estimated == null ? "Não informado" : english.estimated ? "Sim" : "Não"]]) {const li=document.createElement("li");const strong=document.createElement("strong");strong.textContent=label+": ";li.append(strong,document.createTextNode(String(value ?? "Não informado")));todayNotes.append(li);}
+  detailBlock(target, "Registro e continuidade", todayNotes);
+  const previous = english.previous_day || {};
+  detailBlock(target, `Dia anterior${previous.date ? ` · ${previous.date}` : ""}`, detailMetrics([
+    ["Minutos", previous.minutes == null ? null : `${previous.minutes} min`], ["Sessões", previous.sessions], ["Restantes", previous.remaining == null ? null : `${previous.remaining} min`], ["Tempo estimado", previous.estimated == null ? null : previous.estimated ? "Sim" : "Não"],
+  ]));
+  target.append(notice("Esta visão usa os indicadores pedagógicos resumidos e validados pelo PERSONAL-OS. O histórico bruto das aulas não é copiado para o Pages."));
+}
+
+const CAREER_LABELS = {
+  document_requests_draft:"Pedidos de documentos em rascunho", recruiter_query_draft:"Consultas a recrutadores em rascunho", references_reviewed:"Referências revisadas", public_summary_active:"Resumos públicos ativos", no_min_experience:"Oportunidades sem experiência mínima", reserve_investigated:"Reservas investigadas", geographic_exceptions_authorized:"Exceções geográficas autorizadas", complementary_cv_drafts:"Currículos complementares em rascunho", application_drafts_verified:"Candidaturas verificadas", application_drafts_recipient_pending:"Destinatários pendentes", application_drafts_attachments:"Anexos preparados", application_checklists_prepared:"Listas de candidatura preparadas", approved_cvs:"Currículos aprovados", cv_exports:"Exportações de currículo", complementary_cv_reviewed:"Complementares revisados", job_orders_pending_new_preparations:"Vagas aguardando nova preparação"
+};
+
+function renderCareer(data, meta) {
+  const career = data.career || {};
+  const target = el("#career-details");
+  target.replaceChildren();
+  const check = meta.source_checks?.carreira?.state;
+  el("#career-source-state").textContent = check === "head_matched" ? "FONTE CONFERIDA" : check === "not_authorized" ? "FONTE SEM ACESSO" : "RESUMO DO CACHE";
+  detailBlock(target, "Visão geral", detailMetrics([
+    ["Oportunidades ativas", career.active], ["Empregadores distintos", career.distinct_employers], ["Em preparação", career.preparing_count], ["Entrevistas confirmadas", career.confirmed_interviews], ["Registros formais pendentes", career.formal_registrations_pending], ["Destinatários pendentes", career.application_recipients_pending],
+  ]));
+  detailBlock(target, "Empresas acompanhadas", detailTable(career.companies, [
+    { label: "Empresa", value: "name" }, { label: "Situação registrada", value: r => prettyStatus(r.status) },
+  ], "A lista de empresas não está disponível no resumo atual."));
+  detailBlock(target, "Candidaturas em preparação", detailTable(career.preparing_companies, [
+    { label: "Empresa", value: "name" }, { label: "Etapas", value: r => `${r.steps_done ?? "—"} / ${r.steps_total ?? "—"}` }, { label: "Currículo", value: "cv_version" }, { label: "Status", value: r => prettyStatus(r.status) },
+  ], "Nenhuma candidatura em preparação registrada."));
+  const visa = career.visa_distribution || {};
+  const saved = career.saved_opportunities || {};
+  detailBlock(target, "Distribuição e oportunidades salvas", detailMetrics([
+    ["Referências nos EUA", career.references_us], ["Flórida", career.florida], ["Outros estados", career.other_states], ["Fora do filtro geográfico", career.reserve_outside_filter], ["H-2B", visa.h2b], ["H-2A", visa.h2a], ["Total salvo", saved.saved_count], ["Referências totais", saved.total_references],
+  ]));
+  const savedDetails = document.createElement("ul");savedDetails.className="detail-list";
+  for (const [label,value] of [["Por estado",saved.by_state],["Por visto",saved.by_visa],["Prioridade proposta",career.reserve_priority_proposed]]) {const li=document.createElement("li");const strong=document.createElement("strong");strong.textContent=label+": ";li.append(strong,document.createTextNode(Array.isArray(value) ? value.join(" · ") || "Não informado" : value ? Object.entries(value).map(([k,v])=>`${k}: ${v}`).join(" · ") : "Não informado"));savedDetails.append(li);}
+  detailBlock(target, "Detalhe das oportunidades salvas", savedDetails);
+  const returns = career.returns || {};
+  detailBlock(target, "Retornos e contatos", detailMetrics([["Humanos",returns.human],["Automáticos",returns.automatic],["Sem resposta",returns.no_reply]]));
+  detailBlock(target, "Preparação documental e de candidaturas", detailMetrics(Object.entries(career.additional_metrics || {}).map(([key,value])=>[CAREER_LABELS[key] || key.replaceAll("_"," "),value])));
+  if (career.landscaping_english_plan) detailBlock(target, "Plano de inglês para o trabalho", notice(career.landscaping_english_plan));
+  const policy = document.createElement("p");policy.textContent=career.first_contact_policy || "Política de primeiro contato não informada.";detailBlock(target,"Política de primeiro contato",policy);
+  target.append(notice("O painel mostra indicadores e status autorizados. Currículos e documentos pessoais não são copiados para o Pages."));
 }
 
 function renderPanel(payload, repository) {
@@ -105,6 +312,11 @@ function renderPanel(payload, repository) {
     " · Dias anteriores pendentes: " + (finance.pending_previous_days ?? "—");
   el("#verse-text").textContent = data.verse?.text || "Sem trecho registrado.";
   el("#verse-source").textContent = [data.verse?.reference, data.verse?.translation].filter(Boolean).join(" · ");
+  renderFinance(data);
+  renderEnglish(data, meta);
+  renderCareer(data, meta);
+  const checkedAt = meta.checked_at ? new Date(meta.checked_at) : new Date();
+  el("#last-read-at").textContent = `Última leitura: ${Number.isNaN(checkedAt.valueOf()) ? "agora" : new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(checkedAt)}`;
 }
 
 function makeNonce() {
@@ -216,6 +428,29 @@ async function logout() {
 }
 
 el("#login-button").addEventListener("click", beginLogin);
+el("#refresh-button").addEventListener("click", () => el("#repo-form").requestSubmit());
+el("#install-button").addEventListener("click", async () => {
+  if (!installPrompt) return;
+  await installPrompt.prompt();
+  const choice = await installPrompt.userChoice;
+  installPrompt = null;
+  el("#install-button").hidden = choice?.outcome === "accepted";
+});
+
+window.addEventListener("beforeinstallprompt", (event) => {
+  event.preventDefault();
+  installPrompt = event;
+  el("#install-button").hidden = false;
+});
+window.addEventListener("appinstalled", () => {
+  installPrompt = null;
+  el("#install-button").hidden = true;
+});
+
+if ("serviceWorker" in navigator) {
+  const scope = new URL("./", import.meta.url).pathname;
+  navigator.serviceWorker.register(new URL("./sw.js", import.meta.url), { scope }).catch(() => {});
+}
 
 el("#repo-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -228,6 +463,8 @@ el("#repo-form").addEventListener("submit", async (event) => {
   catch (error) { setMessage(error.message, "error"); return; }
 
   el("#load-button").disabled = true;
+  el("#refresh-button").disabled = true;
+  el("#refresh-button").textContent = "Atualizando…";
   setMessage("Validando acesso e integridade do painel…");
   clearDashboard();
   try {
@@ -249,6 +486,8 @@ el("#repo-form").addEventListener("submit", async (event) => {
     setMessage(error.message || "Não foi possível carregar o painel.", "error");
   } finally {
     el("#load-button").disabled = !accessToken;
+    el("#refresh-button").disabled = !accessToken;
+    el("#refresh-button").textContent = "Atualizar painel";
   }
 });
 

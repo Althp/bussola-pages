@@ -5,8 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f7f6">
   <meta name="description" content="Painel pessoal estático, somente leitura, hospedado no GitHub Pages.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://bussola.projetoalyson.workers.dev; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'">
   <title>Bússola · Painel pessoal</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="./assets/icon-192.png">
+  <link rel="apple-touch-icon" href="./assets/icon-192.png">
   <link rel="stylesheet" href="styles.css">
   <script src="config.js"></script>
   <script type="module" src="app.js"></script>
@@ -19,6 +25,7 @@
         <span><strong>Bússola</strong><small>PAINEL PESSOAL</small></span>
       </a>
       <div class="account">
+        <button id="install-button" class="button secondary" type="button" hidden>Instalar app</button>
         <span id="auth-state" role="status">Entre com GitHub para começar.</span>
         <button id="login-button" class="button primary" type="button">Entrar com GitHub</button>
       </div>
@@ -54,9 +61,18 @@
     <section id="dashboard" hidden>
       <div class="section-heading dashboard-heading">
         <div><p class="eyebrow">CACHE VERIFICADO</p><h2 id="panel-title">Painel</h2></div>
-        <p class="source-meta" id="source-meta"></p>
+        <div class="refresh-tools">
+          <p class="source-meta" id="source-meta"></p>
+          <p class="last-read" id="last-read-at">Última leitura: —</p>
+          <button id="refresh-button" class="button secondary" type="button" disabled>Atualizar painel</button>
+        </div>
       </div>
       <div class="metrics" id="metrics"></div>
+      <nav class="area-nav" aria-label="Ir para uma área do painel">
+        <a href="#finance-area">Finanças</a>
+        <a href="#english-area">Inglês</a>
+        <a href="#career-area">Carreira</a>
+      </nav>
       <div class="lower-grid">
         <article class="panel">
           <p class="eyebrow">PRIORIDADES</p><h3>Foco do dia</h3>
@@ -79,11 +95,26 @@
           <p id="verse-source" class="muted"></p>
         </article>
       </div>
+      <div class="detail-grid">
+        <section id="finance-area" class="panel detail-panel" aria-labelledby="finance-title">
+          <div class="detail-heading"><div><p class="eyebrow">FINANÇAS</p><h3 id="finance-title">Visão financeira detalhada</h3></div><span id="finance-state" class="badge">AGUARDANDO DADOS</span></div>
+          <p id="finance-meta" class="muted"></p>
+          <div id="finance-details" class="detail-content"></div>
+        </section>
+        <section id="english-area" class="panel detail-panel" aria-labelledby="english-title">
+          <div class="detail-heading"><div><p class="eyebrow">INGLÊS</p><h3 id="english-title">Progresso e rotina de estudo</h3></div><span id="english-source-state" class="badge">CACHE VERIFICADO</span></div>
+          <div id="english-details" class="detail-content"></div>
+        </section>
+        <section id="career-area" class="panel detail-panel" aria-labelledby="career-title">
+          <div class="detail-heading"><div><p class="eyebrow">CARREIRA</p><h3 id="career-title">Oportunidades e candidaturas</h3></div><span id="career-source-state" class="badge">CACHE VERIFICADO</span></div>
+          <div id="career-details" class="detail-content"></div>
+        </section>
+      </div>
     </section>
 
     <footer>
       <span>BÚSSOLA · GitHub Pages</span>
-      <span>Dados mantidos no repositório informado. Nenhum dado pessoal é salvo neste site.</span>
+      <span>Dados lidos do repositório autorizado. Tokens e dados pessoais não são salvos neste site.</span>
     </footer>
   </main>
 </body>
