@@ -1,4 +1,4 @@
-import { normalizePanelRepository, compareVersions, validateReleaseManifest, verifyReleaseFiles, dailyStudy, deriveAlerts, financialSeries, CATALOG_AREAS, catalogState } from "./src/app-core.js?v=__BUSSOLA_VERSION__";
+import { normalizePanelRepository, compareVersions, validateReleaseManifest, verifyReleaseFiles, dailyStudy, deriveAlerts, financialSeries, CATALOG_AREAS, catalogState, financeDateFilter, financeCalendar, cardUtilization } from "./src/app-core.js?v=__BUSSOLA_VERSION__";
 
 const API_ORIGIN = new URL(window.BUSSOLA_CONFIG?.apiOrigin || "https://bussola.projetoalyson.workers.dev").origin;
 const API = API_ORIGIN + "/api";
@@ -239,7 +239,7 @@ function financeCurrencyCards(currencies) {
     const metrics = detailMetrics([
       ["Receitas",money(currency.income,currency.currency)],
       ["Despesas",money(currency.expenses,currency.currency)],
-      ["Saldo do período",currency.net==null?"Indisponível":money(currency.net,currency.currency)],
+      ["Resultado registrado",currency.net==null?"Indisponível":money(currency.net,currency.currency)],
       ["Pagamentos de fatura",money(currency.card_payments,currency.currency)],
       ["Ajustes pendentes",currency.unresolved]
     ]);
@@ -322,7 +322,7 @@ function detailTable(rows, columns, emptyText = "Nenhum registro disponível.") 
   return container;
 }
 
-function filteredTable(rows, columns, emptyText, filterSpecs = []) {
+function filteredTable(rows, columns, emptyText, filterSpecs = [], dateKey = null) {
   const block = document.createElement("div"); block.className = "table-tools";
   const controls = document.createElement("div"); controls.className = "table-filters";
   const search = document.createElement("input"); search.type = "search"; search.placeholder = "Buscar nesta lista"; search.setAttribute("aria-label", "Buscar nesta lista"); controls.append(search);
@@ -333,6 +333,8 @@ function filteredTable(rows, columns, emptyText, filterSpecs = []) {
     for(const value of values){const option=document.createElement("option");option.value=value;option.textContent=value;select.append(option);}
     controls.append(select); return {spec,select};
   });
+  const range={from:null,to:null};
+  if(dateKey){for(const [key,label] of [["from","Data inicial"],["to","Data final"]]){const input=document.createElement("input");input.type="date";input.setAttribute("aria-label",label);range[key]=input;controls.append(input);}}
   const status = document.createElement("p"); status.className = "table-count muted";
   const host = document.createElement("div");
   const paging = document.createElement("div"); paging.className = "table-paging";
@@ -345,7 +347,7 @@ function filteredTable(rows, columns, emptyText, filterSpecs = []) {
     const source=Array.isArray(rows)?rows:[]; const query=search.value.trim().toLocaleLowerCase("pt-BR");
     const filtered=source.filter(row=>{
       if(query&&!columns.some(column=>String((typeof column.value==="function"?column.value(row):row?.[column.value])??"").toLocaleLowerCase("pt-BR").includes(query)))return false;
-      return selects.every(({spec,select})=>!select.value||String(spec.value(row))===select.value);
+      return (!dateKey||financeDateFilter(row?.[dateKey],range.from.value,range.to.value))&&selects.every(({spec,select})=>!select.value||String(spec.value(row))===select.value);
     });
     const pages=Math.max(1,Math.ceil(filtered.length/perPage)); page=Math.min(page,pages-1); const start=page*perPage;
     host.replaceChildren(detailTable(filtered.slice(start,start+perPage),columns,emptyText));
@@ -354,6 +356,7 @@ function filteredTable(rows, columns, emptyText, filterSpecs = []) {
   };
   search.addEventListener("input",()=>{page=0;update();});
   for(const {select} of selects)select.addEventListener("change",()=>{page=0;update();});
+  for(const input of Object.values(range))if(input)input.addEventListener("change",()=>{page=0;update();});
   back.addEventListener("click",()=>{page=Math.max(0,page-1);update();}); next.addEventListener("click",()=>{page++;update();});
   update(); return block;
 }
@@ -613,11 +616,69 @@ function renderNotifications(data,meta){
   }
 }
 
+
+function financialEmpty(rows,empty="Nenhum registro nesta consulta."){
+ return rows===null||rows===undefined?"Dados indisponíveis; não equivale a zero.":empty;
+}
+function financialCards(rows,fields,empty){
+ const root=document.createElement("div");root.className="financial-card-grid";
+ if(!Array.isArray(rows)||!rows.length){root.append(notice(financialEmpty(rows,empty),rows==null?"warning":""));return root;}
+ for(const r of rows){const card=document.createElement("article");card.className="financial-item";const h=document.createElement("h4");h.textContent=String(r.account||r.card||"Registro");card.append(h,detailMetrics(fields.map(([label,read])=>[label,read(r)])));root.append(card);}
+ return root;
+}
+function financialQuality(target,finance){
+ const q=finance.quality;
+ if(!q){target.append(notice("Auditoria detalhada requer Worker 0.2.6. Dados legados disponíveis.","warning"));return;}
+ const names={transactions:"Lançamentos",balances:"Saldos",cards:"Cartões",purchases:"Compras",invoices:"Faturas",installments:"Parcelas",closure:"Fechamentos"};
+ const statuses={ready:"Verificado",empty:"Sem registros",unavailable:"Indisponível"};
+ const codes={duplicate:"ID duplicado",missing_limits:"Limites não informados",empty:"Sem observações",orphan_card:"Cartão não encontrado no cadastro",balance_reference:"Referência de saldo inconsistente",balance_conflict:"Conflito de saldos",amount:"Valor inválido",date:"Data inválida",status:"Estado inválido"};
+ detailBlock(target,"Qualidade por seção",detailMetrics(Object.entries(q.states||{}).map(([k,v])=>[names[k]||k,statuses[v]||"Não conferido"])));
+ if(Array.isArray(q.issues)&&q.issues.length)detailBlock(target,"Ocorrências de auditoria",detailTable(q.issues,[{label:"Seção",value:r=>names[r.section]||r.section},{label:"Ocorrência",value:r=>codes[r.code]||r.code}]));
+ target.append(notice("Integridade de arquivos e projeção não equivale a conciliação bancária. A origem não é alterada."));
+}
+function financialCharts(target,finance){
+ const totals=finance.category_totals;
+ if(!Array.isArray(totals)){target.append(notice("Categorias indisponíveis nesta versão do backend.","warning"));return;}
+ const currencies=[...new Set(totals.map(r=>r.currency).filter(c=>/^[A-Z]{3}$/.test(c)))];
+ for(const currency of currencies)for(const [type,label] of [["despesa","Despesas por categoria"],["receita","Receitas por categoria"]]){
+  const rows=totals.filter(r=>r.currency===currency&&r.type===type).sort((a,b)=>b.amount-a.amount);
+  detailBlock(target,label+" · "+currency,chartBars(rows,"category",[{key:"amount",label:"Valor registrado"}],v=>money(v,currency)));
+ }
+ for(const currency of [...new Set((finance.daily_flow||[]).map(r=>r.currency))]){
+  const days=finance.daily_flow.filter(r=>r.currency===currency).sort((a,b)=>a.date.localeCompare(b.date));
+  detailBlock(target,"Fluxo diário · "+currency,chartBars(days,"date",[{key:"income",label:"Receitas"},{key:"expenses",label:"Despesas"},{key:"card_payments",label:"Faturas liquidadas"}],v=>money(v,currency)));
+ }
+ target.append(notice("Somente lançamentos realizados; transferências internas não são receitas ou despesas."));
+}
+function financialModule(target,key,finance){
+ auxiliaryButton(target,"Consultar "+({compromissos:"compromissos",planejamento:"orçamento e metas"}[key]||key),async(signal,valid)=>{
+  const payload=await catalogRequest("finance",key,signal,valid);
+  if(payload.state!=="ready")return notice("Fonte "+catalogState(payload.state)+". Nenhum valor foi presumido.","warning");
+  const view=renderCatalogModule(payload);
+  if(payload.head!==finance.commit)view.prepend(notice("HEAD distinto do resumo financeiro; leitura independente, não conciliada.","warning"));
+  return view;
+ });
+}
+function financialCalendarPanel(target,finance){
+ const rows=financeCalendar(finance);
+ detailBlock(target,"Agenda da competência",filteredTable(rows,[{label:"Data",value:"date"},{label:"Tipo",value:"kind"},{label:"Registro",value:"label"},{label:"Situação",value:"status"}],"Nenhum vencimento datado disponível.",[{label:"tipo",value:r=>r.kind},{label:"situação",value:r=>r.status}],"date"));
+ target.append(notice("Dias de vencimento dos cartões são referências cadastrais, não faturas confirmadas. Fechamentos previstos seguem D+1."));
+ auxiliaryButton(target,"Consultar vencimentos dos compromissos",async(signal,valid)=>{
+  const payload=await catalogRequest("finance","compromissos",signal,valid);
+  if(payload.state!=="ready")return notice("Compromissos "+catalogState(payload.state),"warning");
+  const view=document.createElement("div");
+  const obligations=(payload.data?.entities||[]).filter(e=>e.kind==="compromissos").flatMap(e=>e.records||[]);
+  detailBlock(view,"Vencimentos registrados",filteredTable(obligations,[{label:"Descrição",value:"descricao"},{label:"Vencimento",value:"vencimento"},{label:"Recorrência",value:"recorrencia"},{label:"Situação",value:"situacao"}],"Nenhum compromisso registrado."));
+  view.append(notice("Datas e recorrências mantidas como texto da fonte; não são transformadas em pagamentos presumidos."));
+  return view;
+ });
+}
+
 function renderFinance(data,meta) {
   const finance = data.finance_summary || { state: "not_authorized" };
   const target = el("#finance-details");
   target.replaceChildren();
-  const states = { ready: "DADOS VERIFICADOS", partial: "DADOS PARCIAIS", not_authorized: "SEM ACESSO", unavailable: "INDISPONÍVEL" };
+  const states = { ready: "DADOS VERIFICADOS", partial: "DADOS PARCIAIS", not_authorized: "SEM ACESSO", unavailable: "INDISPONÍVEL", month_unavailable:"MÊS SEM FONTE", invalid_month:"COMPETÊNCIA INVÁLIDA" };
   el("#finance-state").textContent = states[finance.state] || "STATUS DESCONHECIDO";
   el("#finance-meta").textContent = "";
   const monthSelect=el("#finance-month-select");
@@ -628,7 +689,7 @@ function renderFinance(data,meta) {
   selectedFinanceMonth=finance.month||selectedFinanceMonth;
   monthSelect.value=selectedFinanceMonth;
   monthSelect.disabled=months.length<2;
-  if (finance.state === "not_authorized" || finance.state === "unavailable" || !finance.state) {
+  if (!["ready","partial"].includes(finance.state)) {
     target.append(notice(finance.state === "not_authorized"
       ? "A fonte financeira não está autorizada para leitura nesta sessão."
       : "Não foi possível consultar a fonte financeira agora.", "warning"));
@@ -642,12 +703,17 @@ function renderFinance(data,meta) {
 
   const sections = createSubtabs(target,"finance",[
     ["summary","Resumo"],["accounts","Contas"],["transactions","Lançamentos"],
-    ["cards","Cartões"],["invoices","Faturas"],["installments","Parcelas"]
+    ["cards","Cartões"],["invoices","Faturas"],["installments","Parcelas"],["commitments","Compromissos"],["planning","Planejamento"],["calendar","Calendário"],["audit","Auditoria"]
   ]);
   detailBlock(sections.summary,"Resumo por moeda",financeCurrencyCards(finance.currencies));
   for(const [currency,values] of Object.entries(financialSeries([finance])))detailBlock(sections.summary,"Indicadores · "+currency,chartBars(values,"month",[{key:"income",label:"Receitas"},{key:"expenses",label:"Despesas"},{key:"card_payments",label:"Faturas liquidadas"}],v=>money(v,currency)));
   monthlyComparison(sections.summary,finance);
-  moduleDetails(sections.summary,"finance",meta.source_checks?.financas?.current_head);
+  financialCharts(sections.summary,finance);
+  detailBlock(sections.summary,"Saldos observados (não saldo em tempo real)",financialCards(finance.balances,[["Valor",r=>money(r.amount,r.currency)],["Referência",r=>r.date]],"Nenhum saldo observado."));
+  financialModule(sections.commitments,"compromissos",finance);
+  financialModule(sections.planning,"planejamento",finance);
+  financialCalendarPanel(sections.calendar,finance);
+  financialQuality(sections.audit,finance);
   const closure = finance.closure;
   const closeSummary = document.createElement("ul");
   closeSummary.className = "detail-list";
@@ -656,30 +722,33 @@ function renderFinance(data,meta) {
     ["Último dia fechado", closure?.last_closed || "Não informado"],
     ["Status do dia atual", prettyStatus(closure?.latest_status)],
     ["Dias pendentes", closure?.pending_count ?? "Não informado"],
+    ["Previstos para hoje",closure?.due_today_count??"Não informado"],["Atrasados",closure?.overdue_count??"Não informado"],
   ];
   for (const [label, value] of closureRows) { const li=document.createElement("li");const strong=document.createElement("strong");strong.textContent=label+": ";li.append(strong,document.createTextNode(String(value)));closeSummary.append(li); }
   detailBlock(sections.summary, "Fechamento diário", closeSummary);
   detailBlock(sections.summary, "Dias anteriores pendentes", detailTable(closure?.pending, [
-    { label: "Data", value: "date" }, { label: "Situação", value: r => prettyStatus(r.status) }, { label: "Registro", value: r => prettyStatus(r.recorded) },
+    { label: "Data", value: "date" }, {label:"Prazo D+1",value:"due"}, { label: "Situação", value: r => prettyStatus(r.status) }, { label: "Registro", value: r => prettyStatus(r.recorded) },
   ]));
-  detailBlock(sections.accounts, "Saldos verificados por conta", detailTable(finance.balances, [
+  detailBlock(sections.accounts,"Contas · último saldo observado",financialCards(finance.balances,[["Saldo observado",r=>money(r.amount,r.currency)],["Data",r=>r.date],["Horário",r=>r.time]],"Nenhum saldo registrado."));
+  detailBlock(sections.accounts, "Histórico de saldos na competência", filteredTable(finance.balance_history, [
     { label: "Conta", value: "account" }, { label: "Saldo", value: r => money(r.amount, r.currency) }, { label: "Moeda", value: "currency" }, { label: "Data", value: "date" }, { label: "Horário", value: "time" },
-  ]));
+  ],financialEmpty(finance.balance_history),[{label:"conta",value:r=>r.account},{label:"moeda",value:r=>r.currency}],"date"));
   detailBlock(sections.transactions, "Lançamentos do período", filteredTable(finance.transactions, [
     { label: "Data", value: "date" }, { label: "Tipo", value: r => prettyStatus(r.type) }, { label: "Categoria", value: "category" }, { label: "Origem", value: "from" }, { label: "Destino", value: "to" }, { label: "Valor", value: r => money(r.amount, r.currency) }, { label: "Status", value: r => prettyStatus(r.status) },
-  ], "Nenhum lançamento no período disponível.", [{label:"mês",value:r=>r.date?.slice(0,7)},{label:"categoria",value:r=>r.category},{label:"tipo",value:r=>prettyStatus(r.type)},{label:"moeda",value:r=>r.currency},{label:"status",value:r=>prettyStatus(r.status)}]));
+  ], financialEmpty(finance.transactions,"Nenhum lançamento na competência."), [{label:"mês",value:r=>r.date?.slice(0,7)},{label:"conta origem",value:r=>r.from},{label:"conta destino",value:r=>r.to},{label:"categoria",value:r=>r.category},{label:"tipo",value:r=>prettyStatus(r.type)},{label:"moeda",value:r=>r.currency},{label:"status",value:r=>prettyStatus(r.status)}],"date"));
+  detailBlock(sections.cards,"Cartões · cadastro atual",financialCards(finance.cards,[["Limite",r=>money(r.limit,r.currency)],["Disponível",r=>money(r.available,r.currency)],["Utilização informada",r=>{const p=cardUtilization(r);return p===null?"Não informada":p.toFixed(1)+"%";}],["Fechamento (dia)",r=>r.closing_day],["Vencimento (dia)",r=>r.due_day],["Referência",r=>r.date]],"Nenhum cartão cadastrado."));
   detailBlock(sections.cards, "Cartões", filteredTable(finance.cards, [
     { label: "Cartão", value: "card" }, { label: "Limite", value: r => money(r.limit, r.currency) }, { label: "Disponível informado", value: r => money(r.available, r.currency) }, { label: "Status", value: r => prettyStatus(r.status) }, { label: "Referência", value: "date" },
-  ], "Nenhum cartão disponível.", [{label:"status",value:r=>prettyStatus(r.status)}]));
-  detailBlock(sections.cards, "Compras no cartão", filteredTable(finance.purchases, [
+  ], financialEmpty(finance.cards), [{label:"status",value:r=>prettyStatus(r.status)}]));
+  detailBlock(sections.cards, "Compras no cartão", filteredTable(finance.purchases==null?null:finance.purchases.filter(r=>r.date?.slice(0,7)===finance.month), [
     { label: "Cartão", value: "card" }, { label: "Data", value: "date" }, { label: "Categoria", value: "category" }, { label: "Valor", value: r => money(r.amount, r.currency) }, { label: "Parcelas", value: "installments" }, { label: "Origem", value: "origin" }, { label: "Status", value: r => prettyStatus(r.status) },
-  ], "Nenhuma compra de cartão disponível.", [{label:"cartão",value:r=>r.card},{label:"mês",value:r=>r.date?.slice(0,7)},{label:"categoria",value:r=>r.category},{label:"status",value:r=>prettyStatus(r.status)}]));
-  detailBlock(sections.invoices, "Faturas", filteredTable(finance.invoices, [
+  ], financialEmpty(finance.purchases,"Nenhuma compra registrada na competência."), [{label:"cartão",value:r=>r.card},{label:"mês",value:r=>r.date?.slice(0,7)},{label:"categoria",value:r=>r.category},{label:"status",value:r=>prettyStatus(r.status)}]));
+  detailBlock(sections.invoices, "Faturas", filteredTable(finance.invoices==null?null:finance.invoices.filter(r=>r.month===finance.month), [
     { label: "Cartão", value: "card" }, { label: "Competência", value: "month" }, { label: "Vencimento", value: "due" }, { label: "Total", value: r => money(r.total, r.currency) }, { label: "Status", value: r => prettyStatus(r.status) },
-  ], "Nenhuma fatura disponível.", [{label:"cartão",value:r=>r.card},{label:"mês",value:r=>r.month},{label:"status",value:r=>prettyStatus(r.status)}]));
-  detailBlock(sections.installments, "Parcelas", filteredTable(finance.installments, [
+  ], financialEmpty(finance.invoices,"Nenhuma fatura registrada na competência."), [{label:"cartão",value:r=>r.card},{label:"mês",value:r=>r.month},{label:"status",value:r=>prettyStatus(r.status)}]));
+  detailBlock(sections.installments, "Parcelas", filteredTable(finance.installments==null?null:finance.installments.filter(r=>r.month===finance.month), [
     { label: "Cartão", value: "card" }, { label: "Competência", value: "month" }, { label: "Vencimento", value: "due" }, { label: "Parcela", value: "number" }, { label: "Valor", value: r => money(r.amount, r.currency) }, { label: "Status", value: r => prettyStatus(r.status) },
-  ], "Nenhuma parcela disponível.", [{label:"cartão",value:r=>r.card},{label:"mês",value:r=>r.month},{label:"status",value:r=>prettyStatus(r.status)}]));
+  ], financialEmpty(finance.installments,"Nenhuma parcela registrada na competência."), [{label:"cartão",value:r=>r.card},{label:"mês",value:r=>r.month},{label:"status",value:r=>prettyStatus(r.status)}]));
 }
 
 function renderEnglish(data, meta) {

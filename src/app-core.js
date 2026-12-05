@@ -109,3 +109,25 @@ export const CATALOG_AREAS=Object.freeze({
 export function catalogState(state){
  return ({ready:"Conferido",available:"Disponível",partial:"Parcial",indexed:"Somente indexado",stale:"Divergente",not_authorized:"Sem autorização",unsupported:"Contrato não suportado",invalid:"Inválido",unchanged:"SHA inalterado",unavailable:"Indisponível"})[state]||"Não conferido";
 }
+
+export function financeDateFilter(date,from,to){
+ if(!from&&!to)return true;
+ return typeof date==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&(!from||date>=from)&&(!to||date<=to);
+}
+export function cardUtilization(card){
+ const {limit,available}=card||{};
+ if(!Number.isFinite(limit)||limit<=0||!Number.isFinite(available)||available<0||available>limit)return null;
+ return (limit-available)/limit*100;
+}
+export function financeCalendar(finance={}){
+ const rows=[],month=finance.month;
+ const add=(date,kind,label,status)=>{if(typeof date==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(date))rows.push({date,kind,label,status:status||"Não informado"});};
+ for(const r of finance.invoices||[])if(r.month===month)add(r.due,"Fatura",r.card,r.status);
+ for(const r of finance.installments||[])if(r.month===month)add(r.due,"Parcela",r.card+" · "+(r.number??"—"),r.status);
+ for(const r of finance.closure?.pending||[])add(r.due,"Fechamento D+1",r.date,r.status);
+ if(finance.closure?.latest_status==="em andamento"&&/^\d{4}-\d{2}-\d{2}$/.test(finance.closure.latest_date||"")){
+  const d=new Date(Date.parse(finance.closure.latest_date)+86400000);
+  if(Number.isFinite(d.valueOf()))add(d.toISOString().slice(0,10),"Fechamento D+1",finance.closure.latest_date,"programado");
+ }
+ return rows.sort((a,b)=>a.date.localeCompare(b.date));
+}

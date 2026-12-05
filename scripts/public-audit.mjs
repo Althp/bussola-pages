@@ -13,8 +13,8 @@ const meta=await version.json();
 assert.match(meta.version,/^\d+\.\d+\.\d+$/,"Unexpected worker version response");
 console.log("Worker version:",meta.version);
 const expectedBackend=JSON.parse(await readFile("release-notes.json","utf8")).backend;
-assert.ok(["0.2.4",expectedBackend].includes(meta.version),"Unsupported Worker version");
-const desiredCommit="c6cd84d7186985742cd0ba0af0423c906fbcd5ba";
+assert.ok(["0.2.4","0.2.5",expectedBackend].includes(meta.version),"Unsupported Worker version");
+const desiredCommit="9883d8f4c5ef4d87b03432a2578c4b9026d0da7c";
 let modularVerified=false;
 try{
  const endpoint=worker+"/api/details?area=personal&mode=catalog";

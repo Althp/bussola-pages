@@ -171,3 +171,12 @@ test("catalog covers exactly forty modules and preserves partial/denied status",
  assert.match(app,/query\.set\("known",prior\.sha\)/);
  assert.match(app,/moduleMemory\.delete\(key\)/);
 });
+
+test("financial date ranges, card utilization and calendar do not invent values",async()=>{
+ const {financeDateFilter,cardUtilization,financeCalendar}=await import("../src/app-core.js");
+ assert.equal(financeDateFilter("2099-01-02","2099-01-01","2099-01-03"),true);
+ assert.equal(financeDateFilter("2099-01-04","2099-01-01","2099-01-03"),false);
+ assert.equal(cardUtilization({limit:100,available:null}),null);assert.equal(cardUtilization({limit:100,available:40}),60);
+ const rows=financeCalendar({month:"2099-01",invoices:[{month:"2099-02",due:"2099-02-01"}],closure:{pending:[{date:"2098-12-31",due:"2099-01-01",status:"previsto_hoje"}],latest_status:"em andamento",latest_date:"2099-01-01"}});
+ assert.equal(rows.length,2);assert.equal(rows[1].date,"2099-01-02");
+});

@@ -1,12 +1,21 @@
 {
-  "backend": "0.2.5",
+  "backend": "0.2.6",
   "date": "2026-12-05",
   "notes": [
-    "Catálogo de 40 módulos com integridade, cobertura e consulta sob demanda.",
-    "Linha do tempo filtrável e atualização incremental por SHA em memória.",
-    "Diagnóstico público de versão, commit, implantação e capacidades do Worker."
+    "Área financeira com cartões de contas, histórico de saldos, gráficos e filtros.",
+    "Calendário D+1, vencimentos, compromissos, orçamento e metas.",
+    "Auditoria de qualidade financeira, distinção entre vazio e indisponível, hashes dos CSVs."
   ],
   "previous": [
+    {
+      "version": "1.5.0",
+      "date": "2026-12-05",
+      "notes": [
+        "Catálogo de 40 módulos com integridade, cobertura e consulta sob demanda.",
+        "Linha do tempo filtrável e atualização incremental por SHA em memória.",
+        "Diagnóstico público de versão, commit, implantação e capacidades do Worker."
+      ]
+    },
     {
       "version": "1.4.0",
       "date": "2026-12-05",
