@@ -138,8 +138,16 @@ try {
       assert.equal(await page.locator(".currency-card").count(),1);
       for(const key of ["accounts","transactions","cards","invoices","installments","commitments","planning","calendar","audit"]){await page.locator("#finance-subtab-"+key).click();assert.equal(await page.locator("#finance-subpanel-"+key).isVisible(),true);await fit();}
       await page.locator("#finance-subtab-transactions").click();
-      await page.locator("#finance-subpanel-transactions input").fill("Teste");
-      assert.match(await page.locator("#finance-subpanel-transactions .table-count").innerText(),/1 de 1/);
+      const transactionsPanel=page.locator("#finance-subpanel-transactions");
+      await transactionsPanel.getByRole("searchbox",{name:"Buscar nesta lista"}).fill("Teste");
+      assert.match(await transactionsPanel.locator(".table-count").innerText(),/1 de 1/);
+      await transactionsPanel.getByLabel("Data inicial",{exact:true}).fill("2099-01-02");
+      assert.match(await transactionsPanel.locator(".table-count").innerText(),/0 de 1/);
+      await transactionsPanel.getByLabel("Data inicial",{exact:true}).fill("2099-01-01");
+      await transactionsPanel.getByLabel("Data final",{exact:true}).fill("2099-01-01");
+      assert.match(await transactionsPanel.locator(".table-count").innerText(),/1 de 1/);
+      await transactionsPanel.getByLabel("Data final",{exact:true}).fill("");
+      await transactionsPanel.getByLabel("Data inicial",{exact:true}).fill("");
       await page.locator("#refresh-button").click();await page.waitForFunction(()=>!document.querySelector("#refresh-button").disabled);
       assert.equal(await page.locator("#finance-subpanel-transactions").isVisible(),true);
       await page.locator("#tab-english").click();
