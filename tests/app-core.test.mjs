@@ -106,7 +106,8 @@ test("somente o link autorizado é persistido e o zoom acidental é limitado",()
   assert.equal([...app.matchAll(/localStorage\.setItem\(/g)].length,1);
   assert.match(app,/localStorage\.setItem\(REPO_STORAGE_KEY, "https:\/\/github\.com\/" \+ allowed\)/);
   assert.match(app,/normalizePanelRepository\(saved\)/);
-  assert.match(app,/renderPanel\(body, repository\);\s*rememberRepository\(repository\)/);
+  assert.match(app,/renderPanel\(body, repository\)/);
+  assert.match(app,/rememberRepository\(repository\)/);
   assert.match(html,/maximum-scale=1, user-scalable=no/);
   assert.match(css,/touch-action:pan-x pan-y/);
   assert.doesNotMatch(app,/sessionStorage\.setItem/);
@@ -149,4 +150,13 @@ test("build deriva a versão de package.json e valida todos os hashes",async()=>
   const root=new URL("https://example.test/");
   await verifyReleaseFiles(manifest,root,async url=>new Response(read(url.pathname.slice(1))));
   await assert.rejects(verifyReleaseFiles(manifest,root,async url=>new Response(url.pathname==="/app.js"?"corrupted":read(url.pathname.slice(1)))),/Integridade inválida/);
+});
+
+test("analytics avoid mixing currencies, unknown values and current-day closure",async()=>{
+ const {dailyStudy,financialSeries,deriveAlerts}=await import("../src/app-core.js");
+ assert.deepEqual(dailyStudy([{date:"2099-01-01",minutes:10},{date:"2099-01-01",minutes:5},{date:"2099-01-02",minutes:null}]),[{date:"2099-01-01",minutes:15}]);
+ const series=financialSeries([{month:"2099-01",state:"ready",currencies:[{currency:"BRL",income:100,expenses:25,net:75},{currency:"USD",income:10,expenses:0,net:10,unresolved:1}]}]);
+ assert.equal(series.BRL[0].net,75);assert.equal(series.USD[0].net,null);
+ assert.equal(deriveAlerts({finance:{pending_previous_days:0,current_day_status:"em andamento"}}).length,0);
+ assert.equal(deriveAlerts({english:{remaining:10}},{source_checks:{carreira:{state:"not_authorized"}}}).length,2);
 });

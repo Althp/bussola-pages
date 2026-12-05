@@ -1,4 +1,4 @@
-import { normalizePanelRepository, compareVersions, validateReleaseManifest, verifyReleaseFiles } from "./src/app-core.js?v=__BUSSOLA_VERSION__";
+import { normalizePanelRepository, compareVersions, validateReleaseManifest, verifyReleaseFiles, dailyStudy, deriveAlerts, financialSeries } from "./src/app-core.js?v=__BUSSOLA_VERSION__";
 
 const API_ORIGIN = new URL(window.BUSSOLA_CONFIG?.apiOrigin || "https://bussola.projetoalyson.workers.dev").origin;
 const API = API_ORIGIN + "/api";
@@ -17,6 +17,8 @@ let activeTabId = "tab-overview";
 const activeSubtabs = new Map();
 let requestEpoch = 0;
 let pendingRead = null;
+const auxiliaryReads = new Set();
+let panelFingerprint = null;
 let autoEnabled = false;
 let lastReadAt = 0;
 let expiryTimer = 0;
@@ -27,6 +29,8 @@ function cancelRead() {
   requestEpoch++;
   pendingRead?.abort();
   pendingRead = null;
+  for(const controller of auxiliaryReads)controller.abort();
+  auxiliaryReads.clear();
 }
 function expireSession() {
   setUnauthenticated("A sessão do GitHub expirou. Entre novamente.");
@@ -70,6 +74,9 @@ function setMessage(message, kind = "") {
 }
 
 function clearDashboard() {
+  panelFingerprint = null;
+  el("#notifications").replaceChildren();
+  el("#routine-details").replaceChildren();
   el("#dashboard").hidden = true;
   document.body.classList.remove("dashboard-ready");
   selectArea("tab-overview");
@@ -376,7 +383,127 @@ function prettyStatus(value) {
   return typeof value === "string" && value ? value.replaceAll("_", " ") : "Não informado";
 }
 
-function renderFinance(data) {
+
+function chartBars(rows, label, series, formatter=String) {
+  const block=document.createElement("div");block.className="analytics-chart";
+  const valid=rows.filter(row=>series.some(s=>Number.isFinite(row[s.key])));
+  if(!valid.length){block.append(notice("Dados numéricos não disponíveis para este gráfico."));return block;}
+  const max=Math.max(1,...valid.flatMap(r=>series.map(s=>Math.abs(Number.isFinite(r[s.key])?r[s.key]:0))));
+  for(const row of valid){
+    const group=document.createElement("div");group.className="chart-group";
+    const title=document.createElement("strong");title.textContent=String(row[label]??"—");group.append(title);
+    for(const s of series){
+      const value=row[s.key];const line=document.createElement("div");line.className="chart-line";
+      const name=document.createElement("span");name.textContent=s.label;
+      const progress=document.createElement("progress");progress.max=max;progress.value=Number.isFinite(value)?Math.abs(value):0;progress.setAttribute("aria-label",s.label+" "+String(row[label]??""));
+      const number=document.createElement("span");number.textContent=Number.isFinite(value)?formatter(value,row):"—";
+      line.append(name,progress,number);group.append(line);
+    }block.append(group);
+  }return block;
+}
+function auxiliaryButton(target,label,work){
+  const button=document.createElement("button");button.className="button secondary";button.type="button";button.textContent=label;
+  const result=document.createElement("div");result.className="detail-content";
+  button.addEventListener("click",async()=>{
+    if(button.disabled||!accessToken||document.hidden||pendingRead)return;
+    const token=accessToken,epoch=requestEpoch,controller=new AbortController();
+    auxiliaryReads.add(controller);const timer=window.setTimeout(()=>controller.abort(),READ_TIMEOUT_MS);
+    button.disabled=true;result.replaceChildren(notice("Consultando fonte privada…"));
+    const valid=()=>token===accessToken&&epoch===requestEpoch&&!document.hidden&&target.isConnected&&!controller.signal.aborted;
+    try{
+      const node=await work(controller.signal,valid);
+      if(valid())result.replaceChildren(node);
+    }catch{if(valid())result.replaceChildren(notice("Consulta indisponível; dados anteriores não foram substituídos.","warning"));}
+    finally{window.clearTimeout(timer);auxiliaryReads.delete(controller);if(target.isConnected){button.disabled=false;if(!valid()&&token===accessToken&&!document.hidden)result.replaceChildren(notice("Consulta interrompida pela atualização. Tente novamente.","warning"));}}
+  });
+  target.append(button,result);
+}
+const moduleColumns={
+  objectives:["Objetivo","Indicador","Prazo","Situação"],
+  assessments:["data","tipo","habilidade","resultado","estimativa_cefr","proxima_acao"],
+  saved:["id","uf","visa","status"],
+  references:["Empresa / função","Local","Visto","Salário/h","Situação"],
+  applications:["name","uf","visa","status","reply","formal_pending","interview_confirmed"],
+  goals:["Objetivo","Valor-alvo","Moeda","Prazo","Situação"],
+  budget:["Mês","Categoria","Limite proposto","Limite aprovado","Moeda"]
+};
+const moduleLabels={objectives:"Objetivos registrados",assessments:"Avaliações registradas",saved:"Oportunidades salvas",references:"Referências registradas (não comprovam vaga aberta)",applications:"Candidaturas",goals:"Metas financeiras",budget:"Orçamento"};
+function moduleDetails(target,area,expectedHead){
+  auxiliaryButton(target,"Consultar detalhes JSON V2.1",async(signal,valid)=>{
+    const {response,body}=await apiGet("/details?area="+area,signal);
+    if(response.status===401){if(valid())expireSession();throw Error("session");}
+    const block=document.createElement("div");block.className="detail-content";
+    if(!response.ok||body.contract_version!=="2.1.0"||!Array.isArray(body.modules)){
+      block.append(notice("Detalhes V2.1 indisponíveis ou não autorizados. Exibindo a projeção legada quando disponível.","warning"));return block;
+    }
+    const aligned=typeof expectedHead==="string"&&expectedHead===body.head;
+    block.append(notice("Contrato V2.1 · "+(body.state==="ready"?"Verificado":"Cobertura parcial")+" · "+(aligned?"HEAD alinhado ao painel": "HEAD não confirmado pelo painel; leitura independente")+(typeof body.head==="string"?" · "+body.head.slice(0,8):""),aligned&&body.state==="ready"?"":"warning"));
+    for(const module of body.modules){
+      if(!module||typeof module!=="object")continue;
+      block.append(notice(String(module.module)+" · "+String(module.state)+(module.updated_on?" · "+module.updated_on:""),module.state==="available"?"":"warning"));
+      for(const [key,columns] of Object.entries(moduleColumns)){
+        if(!Array.isArray(module.data?.[key]))continue;
+        detailBlock(block,moduleLabels[key],filteredTable(module.data[key],columns.map(col=>({label:col.replaceAll("_"," "),value:col})),"Nenhum registro disponível.",columns.includes("status")?[{label:"status",value:r=>r.status}]:[]));
+      }
+      if(Number.isFinite(module.data?.document_count))detailBlock(block,"Inventário de documentos",detailMetrics([["Documentos indexados",module.data.document_count]]));
+    }
+    return block;
+  });
+}
+function monthlyComparison(target,finance){
+  const months=[...new Set((Array.isArray(finance.available_months)?finance.available_months:[]).filter(m=>/^\d{4}-\d{2}$/.test(m)))].sort().reverse();
+  if(months.length<2){target.append(notice("A fonte ainda não oferece dois meses para comparação."));return;}
+  auxiliaryButton(target,"Comparar até 3 competências recentes",async(signal,valid)=>{
+    const selected=months.slice(0,3),summaries=[];
+    let unavailable=0;
+    for(const month of selected){
+      if(!valid())throw Error("cancelled");
+      if(month===finance.month){summaries.push(finance);continue;}
+      const query=new URLSearchParams({repository:normalizePanelRepository(el("#repo-input").value),month});
+      const {response,body}=await apiGet("/panel?"+query,signal);
+      if(response.status===401){if(valid())expireSession();throw Error("session");}
+      const item=body.data?.finance_summary;
+      if(!response.ok||body.state!=="ready"||!item||item.month!==month||!finance.commit||item.commit!==finance.commit||!["ready","partial"].includes(item.state)){unavailable++;continue;}
+      summaries.push(item);
+    }
+    const block=document.createElement("div");block.className="detail-content";
+    const groups=financialSeries(summaries);
+    for(const [currency,values] of Object.entries(groups)){
+      detailBlock(block,"Evolução · "+currency,chartBars(values,"month",[{key:"income",label:"Receitas"},{key:"expenses",label:"Despesas"},{key:"card_payments",label:"Faturas liquidadas"},{key:"net",label:"Resultado (magnitude)"}],v=>money(v,currency)));
+    }
+    block.append(notice("Comparação dos valores registrados, não do saldo atual. Moedas não são somadas."+(unavailable?" "+unavailable+" competência(s) não puderam ser comparadas no mesmo commit.":""),unavailable?"warning":""));
+    return block;
+  });
+}
+function renderProductivity(data,meta){
+  const root=el("#routine-details");root.replaceChildren();
+  const tasks=data.tasks||{},maintenance=data.maintenance||{},reminders=data.reminders||{};
+  detailBlock(root,"Acompanhamento diário",detailMetrics([["Ativas",tasks.active],["Atrasadas",tasks.overdue],["Dia encerrado",tasks.day_closed==null?null:tasks.day_closed?"Sim":"Não"],["Lembretes",Array.isArray(reminders.items)?reminders.items.length:null]]));
+  for(const [label,items] of [["Planejadas hoje",tasks.planned_today],["Concluídas hoje",tasks.closed_today],["Concluídas ontem",tasks.closed_yesterday],["Amanhã",tasks.planned_tomorrow],["Acompanhamentos",tasks.followups],["Sem data",tasks.undated],["Agenda sem data",data.agenda?.undated]]){
+    if(!Array.isArray(items))continue;
+    const list=document.createElement("ul");list.className="detail-list";
+    for(const item of items){const li=document.createElement("li");li.textContent=String(item);list.append(li);}
+    if(!items.length){const li=document.createElement("li");li.textContent="Nenhum registro";list.append(li);}
+    detailBlock(root,label,list);
+  }
+  detailBlock(root,"Lembretes registrados",filteredTable(reminders.items,[{label:"Lembrete",value:"title"},{label:"Estado",value:"status"},{label:"Próxima execução",value:"next_run_at"}],"Nenhum lembrete disponível."));
+  detailBlock(root,"Manutenção",detailMetrics([["Diária",maintenance.daily],["Semanal",maintenance.weekly],["Mensal",maintenance.monthly],["Trimestral",maintenance.quarterly],["Bloqueio anual",maintenance.annual_blocker]]));
+  moduleDetails(root,"routine",meta.commit);
+}
+function renderNotifications(data,meta){
+  const root=el("#notifications");root.replaceChildren();
+  const alerts=deriveAlerts(data,meta);
+  if(!alerts.length){root.append(notice("Nenhum alerta identificado nos indicadores disponíveis."));return;}
+  for(const alert of alerts){
+    const row=document.createElement("div");row.className="internal-alert";
+    const info=document.createElement("div"),title=document.createElement("strong"),p=document.createElement("p");
+    title.textContent=alert.title;p.textContent=alert.detail;info.append(title,p);
+    const button=document.createElement("button");button.type="button";button.className="button secondary";button.textContent="Ver área";button.addEventListener("click",()=>selectArea("tab-"+alert.area,false,true));
+    row.append(info,button);root.append(row);
+  }
+}
+
+function renderFinance(data,meta) {
   const finance = data.finance_summary || { state: "not_authorized" };
   const target = el("#finance-details");
   target.replaceChildren();
@@ -408,6 +535,9 @@ function renderFinance(data) {
     ["cards","Cartões"],["invoices","Faturas"],["installments","Parcelas"]
   ]);
   detailBlock(sections.summary,"Resumo por moeda",financeCurrencyCards(finance.currencies));
+  for(const [currency,values] of Object.entries(financialSeries([finance])))detailBlock(sections.summary,"Indicadores · "+currency,chartBars(values,"month",[{key:"income",label:"Receitas"},{key:"expenses",label:"Despesas"},{key:"card_payments",label:"Faturas liquidadas"}],v=>money(v,currency)));
+  monthlyComparison(sections.summary,finance);
+  moduleDetails(sections.summary,"finance",meta.source_checks?.financas?.current_head);
   const closure = finance.closure;
   const closeSummary = document.createElement("ul");
   closeSummary.className = "detail-list";
@@ -427,7 +557,7 @@ function renderFinance(data) {
   ]));
   detailBlock(sections.transactions, "Lançamentos do período", filteredTable(finance.transactions, [
     { label: "Data", value: "date" }, { label: "Tipo", value: r => prettyStatus(r.type) }, { label: "Categoria", value: "category" }, { label: "Origem", value: "from" }, { label: "Destino", value: "to" }, { label: "Valor", value: r => money(r.amount, r.currency) }, { label: "Status", value: r => prettyStatus(r.status) },
-  ], "Nenhum lançamento no período disponível.", [{label:"mês",value:r=>r.date?.slice(0,7)},{label:"categoria",value:r=>r.category},{label:"status",value:r=>prettyStatus(r.status)}]));
+  ], "Nenhum lançamento no período disponível.", [{label:"mês",value:r=>r.date?.slice(0,7)},{label:"categoria",value:r=>r.category},{label:"tipo",value:r=>prettyStatus(r.type)},{label:"moeda",value:r=>r.currency},{label:"status",value:r=>prettyStatus(r.status)}]));
   detailBlock(sections.cards, "Cartões", filteredTable(finance.cards, [
     { label: "Cartão", value: "card" }, { label: "Limite", value: r => money(r.limit, r.currency) }, { label: "Disponível informado", value: r => money(r.available, r.currency) }, { label: "Status", value: r => prettyStatus(r.status) }, { label: "Referência", value: "date" },
   ], "Nenhum cartão disponível.", [{label:"status",value:r=>prettyStatus(r.status)}]));
@@ -452,6 +582,11 @@ function renderEnglish(data, meta) {
   detailBlock(sections.today, "Hoje", detailMetrics([
     ["Minutos registrados", english.minutes], ["Meta diária", english.goal == null ? null : `${english.goal} min`], ["Faltam", english.remaining == null ? null : `${english.remaining} min`], ["Sessões", english.sessions], ["Saldo devedor", english.debt_minutes == null ? null : `${english.debt_minutes} min`], ["Nível registrado", english.level],
   ]));
+  if(Number.isFinite(english.goal)&&english.goal>0&&Number.isFinite(english.minutes)){
+    const goal=document.createElement("progress");goal.max=english.goal;goal.value=Math.max(0,Math.min(english.goal,english.minutes));goal.setAttribute("aria-label","Progresso da meta diária");
+    detailBlock(sections.today,"Progresso da meta diária",goal);
+  }
+  moduleDetails(sections.today,"english",meta.source_checks?.ingles?.current_head);
   const todayNotes = document.createElement("ul");
   todayNotes.className = "detail-list";
   for (const [label,value] of [["Próximo conteúdo",english.next],["Situação do registro",prettyStatus(english.record_status)],["Dia encerrado",english.day_closed == null ? "Não informado" : english.day_closed ? "Sim" : "Não"],["Tempo estimado",english.estimated == null ? "Não informado" : english.estimated ? "Sim" : "Não"]]) {const li=document.createElement("li");const strong=document.createElement("strong");strong.textContent=label+": ";li.append(strong,document.createTextNode(String(value ?? "Não informado")));todayNotes.append(li);}
@@ -503,6 +638,7 @@ function renderCareer(data, meta) {
   const savedDetails = document.createElement("ul");savedDetails.className="detail-list";
   for (const [label,value] of [["Por estado",saved.by_state],["Por visto",saved.by_visa],["Prioridade proposta",career.reserve_priority_proposed]]) {const li=document.createElement("li");const strong=document.createElement("strong");strong.textContent=label+": ";li.append(strong,document.createTextNode(Array.isArray(value) ? value.join(" · ") || "Não informado" : value ? Object.entries(value).map(([k,v])=>`${k}: ${v}`).join(" · ") : "Não informado"));savedDetails.append(li);}
   detailBlock(sections.saved, "Detalhe das oportunidades salvas", savedDetails);
+  moduleDetails(sections.saved,"career",meta.source_checks?.carreira?.current_head);
   const returns = career.returns || {};
   detailBlock(sections.applications, "Retornos e contatos", detailMetrics([["Humanos",returns.human],["Automáticos",returns.automatic],["Sem resposta",returns.no_reply]]));
   detailBlock(sections.documents, "Preparação documental e de candidaturas", detailMetrics(Object.entries(career.additional_metrics || {}).map(([key,value])=>[CAREER_LABELS[key] || key.replaceAll("_"," "),value])));
@@ -524,12 +660,15 @@ function renderEnglishHistory(history) {
   detailBlock(target,"Histórico consolidado",detailMetrics([
     ["Sessões registradas",history.session_count], ["Minutos registrados",history.minutes_total==null?null:`${history.minutes_total} min`], ["Palavras para revisar",history.vocabulary_count], ["Revisões pendentes",history.due_count],
   ]));
+  const days=dailyStudy(history.sessions);
+  detailBlock(target,"Tempo por dia · últimos 14 dias registrados",chartBars(days.slice(-14),"date",[{key:"minutes",label:"Minutos registrados"}],v=>v+" min"));
   detailBlock(target,"Sessões recentes",filteredTable(history.sessions,[
     {label:"Data",value:"date"},{label:"Sessão",value:"session"},{label:"Duração",value:r=>r.minutes==null?"Não informada":`${r.minutes} min`},{label:"Tema",value:"topic"},
   ],"Nenhuma sessão registrada.",[{label:"mês",value:r=>r.date?.slice(0,7)}]));
+  detailBlock(vocabulary,"Indicadores de revisão",detailMetrics([["Itens de vocabulário",history.vocabulary_count],["Revisões pendentes",history.due_count]]));
   detailBlock(vocabulary,"Vocabulário e revisão",filteredTable(history.vocabulary,[
     {label:"Expressão",value:"expression"},{label:"Tradução",value:"translation"},{label:"Situação",value:r=>prettyStatus(r.status)},{label:"Próxima revisão",value:"next_review"},
-  ],"Nenhum item de vocabulário registrado.",[{label:"situação",value:r=>prettyStatus(r.status)}]));
+  ],"Nenhum item de vocabulário registrado.",[{label:"situação",value:r=>prettyStatus(r.status)},{label:"próxima revisão",value:r=>r.next_review}]));
   if(history.unknown_duration_count)target.append(notice(`${history.unknown_duration_count} sessão(ões) não têm duração numérica no registro; o total não representa essas sessões.`,"warning"));
   target.append(notice("O histórico mostra datas, temas, tempos registrados e vocabulário. Respostas, evidências e transcrições integrais não são enviados ao Pages."));
 }
@@ -587,11 +726,13 @@ function renderPanel(payload, repository) {
     " · Dias anteriores pendentes: " + (finance.pending_previous_days ?? "—");
   el("#verse-text").textContent = data.verse?.text || "Sem trecho registrado.";
   el("#verse-source").textContent = [data.verse?.reference, data.verse?.translation].filter(Boolean).join(" · ");
-  renderFinance(data);
+  renderFinance(data,meta);
   renderEnglish(data, meta);
   renderCareer(data, meta);
   renderEnglishHistory(data.english_history);
   renderSync(meta,data);
+  renderProductivity(data,meta);
+  renderNotifications(data,meta);
   selectArea(selectedTabId);
   const checkedAt = meta.checked_at ? new Date(meta.checked_at) : new Date();
   el("#last-read-at").textContent = `Última leitura: ${Number.isNaN(checkedAt.valueOf()) ? "agora" : new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(checkedAt)}`;
@@ -948,7 +1089,10 @@ el("#repo-form").addEventListener("submit", async (event) => {
       if (body.error === "repository_unavailable") throw new Error("A conta ou a GitHub App não tem acesso de leitura a esse repositório.");
       throw new Error("O Worker não conseguiu validar o painel. Tente novamente mais tarde.");
     }
-    renderPanel(body, repository);
+    const {checked_at,...stableMeta}=body.meta||{};
+    const fingerprint=JSON.stringify([stableMeta,body.data]);
+    if(panelFingerprint!==fingerprint||el("#dashboard").hidden){renderPanel(body, repository);panelFingerprint=fingerprint;}
+    else {const stamp=new Date(checked_at||Date.now());el("#last-read-at").textContent="Última leitura: "+(Number.isNaN(stamp.valueOf())?"agora":stamp.toLocaleString("pt-BR"));}
     rememberRepository(repository);
     lastReadAt = Date.now();
     autoEnabled = true;

@@ -60,3 +60,42 @@ export async function verifyReleaseFiles(manifest,root,read=fetch) {
     if(digest!==manifest.files[path])throw new Error("Integridade inválida: "+path);
   }));
 }
+
+export function dailyStudy(sessions){
+ const map=new Map();
+ for(const row of Array.isArray(sessions)?sessions:[]){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(row?.date||"")||!Number.isFinite(row.minutes)||row.minutes<0)continue;
+  map.set(row.date,(map.get(row.date)||0)+row.minutes);
+ }
+ return [...map].sort(([a],[b])=>a.localeCompare(b)).map(([date,minutes])=>({date,minutes}));
+}
+export function financialSeries(summaries){
+ const result=Object.create(null);
+ for(const item of Array.isArray(summaries)?summaries:[]){
+  if(!/^\d{4}-\d{2}$/.test(item?.month||"")||!["ready","partial"].includes(item.state))continue;
+  for(const row of Array.isArray(item.currencies)?item.currencies:[]){
+   if(!/^[A-Z]{3}$/.test(row?.currency||""))continue;
+   const record={month:item.month};
+   for(const key of ["income","expenses","card_payments","net"])record[key]=Number.isFinite(row[key])?row[key]:null;
+   if(row.unresolved>0)record.net=null;
+   (result[row.currency]??=[]).push(record);
+  }
+ }
+ for(const rows of Object.values(result))rows.sort((a,b)=>a.month.localeCompare(b.month));
+ return result;
+}
+export function deriveAlerts(data={},meta={}){
+ const result=[];
+ const add=(area,title,detail)=>result.push({area,title,detail});
+ const positive=n=>Number.isFinite(n)&&n>0;
+ if(positive(data.tasks?.overdue))add("routine","Tarefas em atraso",data.tasks.overdue+" tarefa(s) obrigatória(s) em atraso.");
+ if(positive(data.finance?.pending_previous_days))add("finance","Fechamento D+1",data.finance.pending_previous_days+" dia(s) anterior(es) pendente(s). O dia corrente não é considerado atraso.");
+ if(positive(data.english?.remaining))add("english","Meta de inglês",data.english.remaining+" minuto(s) restantes na meta diária.");
+ if(positive(data.english_history?.due_count))add("english","Revisões pendentes",data.english_history.due_count+" item(ns) para revisar.");
+ if(positive(data.career?.formal_registrations_pending))add("career","Candidaturas",data.career.formal_registrations_pending+" registro(s) formal(is) pendente(s).");
+ for(const [key,label] of [["financas","Finanças"],["ingles","Inglês"],["carreira","Carreira"]]){
+  const state=meta.source_checks?.[key]?.state;
+  if(["head_changed","not_authorized","unavailable","registered_not_rechecked"].includes(state))add("sync",label+" · fonte",state==="head_changed"?"Fonte mudou desde o registro central.":state==="not_authorized"?"Acesso não autorizado nesta sessão.":"Fonte ainda não reconferida.");
+ }
+ return result;
+}

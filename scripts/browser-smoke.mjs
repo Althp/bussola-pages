@@ -69,6 +69,7 @@ try {
         if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers});
         if(url.includes("/auth/logout"))return route.fulfill({status:200,headers,json:{ok:true}});
         if(url.includes("/auth/status"))return route.fulfill({status:200,headers,json:{configured:true,authenticated:false}});
+        if(url.includes("/details?"))return route.fulfill({status:200,headers,json:{state:"ready",contract_version:"2.1.0",head:"a".repeat(40),modules:[{module:"objetivos",state:"available",data:{objectives:[{"Objetivo":"Meta fictícia","Indicador":"Teste","Prazo":"2099","Situação":"aberto"}]}}]}});
         panelReads++;
         if(panelMode==="error")return route.fulfill({status:503,headers,json:{error:"unavailable"}});
         if(panelMode==="stale")return route.fulfill({status:200,headers,json:{state:"stale"}});
@@ -111,6 +112,10 @@ try {
         assert.ok(result.panel<=result.shell+1&&result.controls,name+" panel overflow "+JSON.stringify(result));
       }
       for(const area of ["overview","finance","english","career","routine","sync"]){await page.locator("#tab-"+area).click();await fit();}
+      await page.locator("#tab-routine").click();
+      await page.locator("#routine-details").getByRole("button",{name:"Consultar detalhes JSON V2.1"}).click();
+      await page.waitForFunction(()=>document.querySelector("#routine-details").textContent.includes("Meta fictícia"));
+      await fit();
       await page.locator("#tab-finance").click();
       assert.equal(await page.locator(".currency-card").count(),1);
       for(const key of ["accounts","transactions","cards","invoices","installments"]){await page.locator("#finance-subtab-"+key).click();assert.equal(await page.locator("#finance-subpanel-"+key).isVisible(),true);await fit();}
@@ -175,7 +180,7 @@ try {
       await page.reload();
       await page.locator("#app-about-button").click();
       await page.waitForFunction(()=>document.querySelector("#about-diagnostic").textContent.includes("API acessível"));
-      assert.match(await page.locator("#about-history").innerText(),/V1.3.0/);
+      assert.match(await page.locator("#about-history").innerText(),/V1.4.0/);
       await page.locator("#app-about-close").click();
       assert.equal(await page.locator("#repo-input").inputValue(),"https://github.com/Althp/PERSONAL-OS");
       assert.equal(await page.locator("#dashboard").isHidden(),true);
