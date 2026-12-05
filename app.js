@@ -145,7 +145,8 @@ function beginLogin() {
     if (message.status !== "authorized" || typeof message.access_token !== "string" || !message.access_token.startsWith("ghu_") || message.login?.toLowerCase() !== "althp") {
       el("#auth-state").textContent = "Login não concluído.";
       el("#device-box").hidden = true;
-      setMessage(message.status === "denied" ? "A autorização foi recusada ou a conta não é a autorizada." : "O GitHub não concluiu a autorização. Tente novamente.", "error");
+      const detail = /^[a-z_]{1,40}$/.test(message.error_code || "") ? ` (diagnóstico: ${message.error_code})` : "";
+      setMessage(message.status === "denied" ? "A autorização foi recusada ou a conta não é a autorizada." : "O GitHub não concluiu a autorização." + detail + " Tente novamente.", "error");
       return;
     }
 
