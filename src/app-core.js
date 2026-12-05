@@ -30,3 +30,13 @@ export function normalizePanelRepository(input) {
   }
   return "Althp/PERSONAL-OS";
 }
+
+export function compareVersions(left, right) {
+  const parse = value => {
+    if (typeof value !== "string" || !/^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/.test(value)) throw new Error("Versão inválida");
+    return value.split(".").map(Number);
+  };
+  const a = parse(left), b = parse(right);
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return Math.sign(a[i] - b[i]);
+  return 0;
+}

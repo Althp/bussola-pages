@@ -43,7 +43,7 @@ test("PWA tem manifesto instalável e ícones PNG nos tamanhos exigidos", () => 
 
 test("service worker mantém cache limitado ao shell estático e não atende APIs externas", () => {
   const sw=readFileSync(new URL("../sw.js",import.meta.url),"utf8");
-  assert.match(sw,/bussola-pages-shell-v8/);
+  assert.match(sw,/bussola-pages-shell-v9/);
   assert.match(sw,/request\.method !== "GET"/);
   assert.match(sw,/url\.origin !== self\.location\.origin/);
   assert.match(sw,/request\.mode === "navigate"/);
@@ -125,7 +125,32 @@ test("atualização automática só em primeiro plano e falhas ocultam dados ant
 });
 test("cache offline rejeita consultas e navegação fora do shell",()=>{
   const sw=readFileSync(new URL("../sw.js",import.meta.url),"utf8");
-  assert.match(sw,/!cacheable \|\| url\.search/);
+  assert.match(sw,/new URL\(path, scope\)\.href === url\.href/);
+  assert.match(sw,/if \(!cacheable\) return/);
   assert.match(sw,/request\.mode === "navigate" && \[/);
   assert.match(sw,/cache: "no-store"/);
+});
+
+test("versão do aplicativo é coerente com pacote, HTML, assets e metadados públicos",async()=>{
+  const {compareVersions}=await import("../src/app-core.js");
+  const version=JSON.parse(readFileSync(new URL("../version.json",import.meta.url),"utf8")).version;
+  const pkg=JSON.parse(readFileSync(new URL("../package.json",import.meta.url),"utf8"));
+  const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
+  const app=readFileSync(new URL("../app.js",import.meta.url),"utf8");
+  const sw=readFileSync(new URL("../sw.js",import.meta.url),"utf8");
+  assert.equal(version,pkg.version);
+  assert.ok(html.includes('name="bussola-version" content="'+version+'"'));
+  assert.ok(html.includes('id="app-version">V'+version));
+  assert.ok(app.includes('const APP_VERSION = "'+version+'"'));
+  for(const asset of ["app.js","config.js","styles.css"]){
+    assert.ok(html.includes(asset+"?v="+version));
+    assert.ok(sw.includes(asset+"?v="+version));
+  }
+  assert.ok(app.includes("src/app-core.js?v="+version));
+  assert.ok(sw.includes("src/app-core.js?v="+version));
+  assert.ok(!sw.includes('"./version.json"'));
+  assert.equal(compareVersions("1.2.0","1.2.0"),0);
+  assert.equal(compareVersions("1.10.0","1.2.9"),1);
+  assert.equal(compareVersions("1.0.9","1.2.0"),-1);
+  assert.throws(()=>compareVersions("1.2.0<script>","1.2.0"));
 });

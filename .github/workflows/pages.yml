@@ -36,7 +36,7 @@ jobs:
       - name: Stage public shell only
         run: |
           mkdir -p _site/src _site/assets
-          cp index.html styles.css app.js config.js sw.js manifest.webmanifest _site/
+          cp index.html styles.css app.js config.js sw.js manifest.webmanifest version.json _site/
           cp src/app-core.js _site/src/
           cp assets/icon-192.png assets/icon-512.png assets/icon.svg _site/assets/
       - uses: actions/configure-pages@v5

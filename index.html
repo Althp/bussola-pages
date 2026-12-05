@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="bussola-version" content="1.2.0">
   <meta name="theme-color" content="#f5f7f6">
   <meta name="description" content="Painel pessoal estático, somente leitura, hospedado no GitHub Pages.">
   <meta name="mobile-web-app-capable" content="yes">
@@ -13,16 +14,16 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="./assets/icon-192.png">
   <link rel="apple-touch-icon" href="./assets/icon-192.png">
-  <link rel="stylesheet" href="styles.css">
-  <script src="config.js"></script>
-  <script type="module" src="app.js"></script>
+  <link rel="stylesheet" href="styles.css?v=1.2.0">
+  <script src="config.js?v=1.2.0"></script>
+  <script type="module" src="app.js?v=1.2.0"></script>
 </head>
 <body>
   <main class="shell">
     <header class="topbar">
       <a class="brand" href="./" aria-label="Bússola, início">
         <span class="brand-mark">✳</span>
-        <span><strong>Bússola</strong><small>PAINEL PESSOAL · V1.1.0</small></span>
+        <span><strong>Bússola</strong><small>PAINEL PESSOAL</small></span>
       </a>
       <div class="account">
         <button id="install-button" class="button secondary" type="button" hidden>Instalar app</button>
@@ -30,6 +31,15 @@
         <button id="login-button" class="button primary" type="button">Entrar com GitHub</button>
       </div>
     </header>
+
+    <section class="app-release" aria-label="Versão do aplicativo">
+      <div class="app-release-info">
+        <strong>App <span id="app-version">V1.2.0</span></strong>
+        <span id="app-update-state" role="status" aria-live="polite">Verificando versão…</span>
+      </div>
+      <button id="app-check-button" class="button secondary" type="button">Verificar versão</button>
+      <button id="app-update-button" class="button primary" type="button" hidden>Atualizar app</button>
+    </section>
 
     <section class="intro">
       <p class="eyebrow">SEU ESPAÇO DE LEITURA</p>

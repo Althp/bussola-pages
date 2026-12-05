@@ -5,12 +5,12 @@ import {resolve,extname} from "node:path";
 import {createRequire} from "node:module";
 const require=createRequire(resolve(process.env.PLAYWRIGHT_DIR,"package.json"));
 const {chromium,webkit,devices}=require("playwright");
-const types={".html":"text/html",".js":"text/javascript",".css":"text/css",".png":"image/png",".webmanifest":"application/manifest+json"};
+const types={".html":"text/html",".js":"text/javascript",".css":"text/css",".png":"image/png",".webmanifest":"application/manifest+json",".json":"application/json"};
 const server=createServer(async(req,res)=>{
   try {
     const pathname=new URL(req.url,"http://localhost").pathname;
     const relative=pathname==="/"?"index.html":pathname.slice(1);
-    if(!/^(?:index\.html|app\.js|styles\.css|config\.js|sw\.js|manifest\.webmanifest|src\/app-core\.js|assets\/icon-\d+\.png)$/.test(relative)){res.writeHead(404).end();return;}
+    if(!/^(?:index\.html|app\.js|styles\.css|config\.js|sw\.js|manifest\.webmanifest|version\.json|src\/app-core\.js|assets\/icon-\d+\.png)$/.test(relative)){res.writeHead(404).end();return;}
     res.writeHead(200,{"Content-Type":types[extname(relative)]||"application/octet-stream"});res.end(await readFile(relative));
   }catch{res.writeHead(404).end();}
 });
@@ -48,9 +48,22 @@ try {
       },{api});
       let panelReads=0;
       let panelMode="ready";
+      let releaseMode="1.2.0";
+      let updateShell=false;
       await context.route("**/*",async route=>{
         const url=route.request().url();
-        if(url.startsWith(origin+"/"))return route.continue();
+        if(url.startsWith(origin+"/")){
+          const parsed=new URL(url);
+          if(parsed.pathname==="/version.json"){
+            assert.ok(!route.request().headers().authorization);
+            if(releaseMode==="error")return route.fulfill({status:503,body:""});
+            return route.fulfill({status:200,json:{version:releaseMode}});
+          }
+          if(parsed.searchParams.has("app-update") && updateShell && !route.request().isNavigationRequest()){
+            return route.fulfill({status:200,contentType:"text/html",body:'<meta name="bussola-version" content="1.3.0">'});
+          }
+          return route.continue();
+        }
         if(!url.startsWith(api+"/api/"))return route.abort();
         const headers={"access-control-allow-origin":origin,"access-control-allow-methods":"GET, POST, OPTIONS","access-control-allow-headers":"authorization, accept","cache-control":"no-store"};
         if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers});
@@ -64,6 +77,23 @@ try {
       const page=await context.newPage();
       const errors=[];page.on("pageerror",e=>errors.push(e.message));
       await page.goto(origin);
+      assert.equal(await page.locator("#app-version").innerText(),"V1.2.0");
+      await page.waitForFunction(()=>document.querySelector("#app-update-state").textContent==="Aplicativo atualizado");
+      assert.equal(await page.locator("#app-update-button").isHidden(),true);
+      releaseMode="1.3.0";
+      await page.locator("#app-check-button").click();
+      await page.locator("#app-update-button").waitFor({state:"visible"});
+      assert.match(await page.locator("#app-update-state").innerText(),/V1.3.0/);
+      await page.locator("#app-update-button").click();
+      await page.waitForFunction(()=>document.querySelector("#app-update-state").textContent.includes("ainda não está disponível"));
+      assert.equal(await page.locator("#app-version").innerText(),"V1.2.0");
+      releaseMode="error";
+      await page.locator("#app-check-button").click();
+      await page.waitForFunction(()=>document.querySelector("#app-update-state").textContent.includes("Não foi possível"));
+      assert.equal(await page.locator("#app-update-button").isHidden(),true);
+      releaseMode="1.2.0";
+      await page.locator("#app-check-button").click();
+      await page.waitForFunction(()=>document.querySelector("#app-update-state").textContent==="Aplicativo atualizado");
       await page.locator("#login-button").click();
       await page.locator("#load-button").waitFor({state:"visible"});
       await page.locator("#repo-input").fill("Althp/PERSONAL-OS");
@@ -141,6 +171,13 @@ try {
       assert.equal(await page.locator("#dashboard").isHidden(),true);
       assert.equal(await page.locator("#finance-details").innerText(),"");
       assert.match(await page.locator("#message").innerText(),/sessão expirou/i);
+      releaseMode="1.3.0";
+      updateShell=true;
+      await page.locator("#app-check-button").click();
+      await page.locator("#app-update-button").waitFor({state:"visible"});
+      await Promise.all([page.waitForURL("**/?app-update=1.3.0"),page.locator("#app-update-button").click()]);
+      assert.equal(await page.locator("#repo-input").inputValue(),"https://github.com/Althp/PERSONAL-OS");
+      assert.equal(await page.locator("#dashboard").isHidden(),true);
       assert.deepEqual(errors,[]);
       await context.close();
       console.log("PASS "+name);
@@ -152,18 +189,20 @@ try {
           await offline.waitForFunction(()=>Boolean(navigator.serviceWorker.controller),{},{timeout:20000});
           const entries=await offline.evaluate(async()=>{
             const keys=await caches.keys();
-            return Promise.all(keys.map(async key=>({key,paths:(await (await caches.open(key)).keys()).map(r=>new URL(r.url).pathname).sort()})));
+            return Promise.all(keys.map(async key=>({key,paths:(await (await caches.open(key)).keys()).map(r=>{const u=new URL(r.url);return u.pathname+u.search}).sort()})));
           });
           assert.equal(entries.length,1);
-          assert.equal(entries[0].key,"bussola-pages-shell-v8");
-          assert.deepEqual(entries[0].paths,["/","/app.js","/assets/icon-192.png","/assets/icon-512.png","/config.js","/index.html","/manifest.webmanifest","/src/app-core.js","/styles.css"].sort());
+          assert.equal(entries[0].key,"bussola-pages-shell-v9");
+          assert.deepEqual(entries[0].paths,["/","/app.js?v=1.2.0","/assets/icon-192.png","/assets/icon-512.png","/config.js?v=1.2.0","/index.html","/manifest.webmanifest","/src/app-core.js?v=1.2.0","/styles.css?v=1.2.0"].sort());
           await pwa.setOffline(true);
           await offline.reload();
           await offline.locator("#login-button").waitFor({state:"visible"});
           assert.match(await offline.locator("#login-button").innerText(),/Entrar com GitHub/);
           assert.equal(await offline.locator("#dashboard").isHidden(),true);
           assert.deepEqual(await offline.evaluate(()=>({local:localStorage.length,session:sessionStorage.length})),{local:0,session:0});
-          console.log("PASS PWA static-only offline cache");
+          await offline.waitForFunction(()=>document.querySelector("#app-update-state").textContent.includes("Não foi possível"));
+          assert.equal(await offline.locator("#app-version").innerText(),"V1.2.0");
+          console.log("PASS PWA static-only offline cache and offline release status");
         }finally{await pwa.close();}
       }
     }finally{await browser.close();}

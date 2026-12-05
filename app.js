@@ -1,8 +1,9 @@
-import { normalizePanelRepository } from "./src/app-core.js";
+import { normalizePanelRepository, compareVersions } from "./src/app-core.js?v=1.2.0";
 
 const API_ORIGIN = new URL(window.BUSSOLA_CONFIG?.apiOrigin || "https://bussola.projetoalyson.workers.dev").origin;
 const API = API_ORIGIN + "/api";
 const AUTH_MESSAGE = "bussola-pages-auth";
+const APP_VERSION = "1.2.0";
 const el = (selector) => document.querySelector(selector);
 let accessToken = "";
 let login = "";
@@ -554,7 +555,7 @@ function renderPanel(payload, repository) {
   el("#dashboard").hidden = false;
   document.body.classList.add("dashboard-ready");
   el("#panel-title").textContent = repository;
-  el("#source-meta").textContent = `Versão ${meta.version || "—"} · ${meta.date || "—"} · commit ${(meta.commit || "").slice(0, 8)}`;
+  el("#source-meta").textContent = `Dados PERSONAL-OS ${meta.version || "—"} · ${meta.date || "—"} · commit ${(meta.commit || "").slice(0, 8)}`;
 
   const english = data.english || {};
   const career = data.career || {};
@@ -726,10 +727,84 @@ window.addEventListener("appinstalled", () => {
   el("#install-button").hidden = true;
 });
 
-if ("serviceWorker" in navigator) {
-  const scope = new URL("./", import.meta.url).pathname;
-  navigator.serviceWorker.register(new URL("./sw.js", import.meta.url), { scope }).catch(() => {});
+// Public release metadata; never send session credentials or store release state.
+let latestVersion = null;
+let checkingRelease = false;
+let installingRelease = false;
+let serviceRegistration = null;
+const appRoot = new URL("./", import.meta.url);
+el("#app-version").textContent = "V" + APP_VERSION;
+function releaseStatus(message, state = "") {
+  const node = el("#app-update-state");
+  node.textContent = message;
+  node.dataset.state = state;
 }
+async function checkRelease() {
+  if (checkingRelease || installingRelease) return;
+  checkingRelease = true;
+  el("#app-check-button").disabled = true;
+  releaseStatus("Verificando versão…");
+  try {
+    const url = new URL("version.json", appRoot);
+    url.searchParams.set("check", String(Date.now()));
+    const result = await fetch(url, {
+      cache: "no-store", credentials: "omit", redirect: "error",
+      signal: AbortSignal.timeout(12000)
+    });
+    if (!result.ok) throw new Error("release_unavailable");
+    const manifest = await result.json();
+    const comparison = compareVersions(manifest.version, APP_VERSION);
+    latestVersion = comparison > 0 ? manifest.version : null;
+    el("#app-update-button").hidden = !latestVersion;
+    if (comparison > 0) releaseStatus("Nova versão V" + latestVersion + " disponível", "available");
+    else if (comparison === 0) releaseStatus("Aplicativo atualizado", "current");
+    else releaseStatus("Servidor informa V" + manifest.version + "; versão local é mais recente.", "warning");
+    if (serviceRegistration) void serviceRegistration.update().catch(() => {});
+  } catch {
+    latestVersion = null;
+    el("#app-update-button").hidden = true;
+    releaseStatus("Não foi possível verificar. Tente novamente.", "warning");
+  } finally {
+    checkingRelease = false;
+    el("#app-check-button").disabled = false;
+  }
+}
+async function installRelease() {
+  if (installingRelease || checkingRelease || !latestVersion) return;
+  if (accessToken && !window.confirm("Atualizar a interface encerra a sessão local. O link será preservado e você poderá entrar novamente. Continuar?")) return;
+  const target = latestVersion;
+  installingRelease = true;
+  el("#app-update-button").disabled = true;
+  el("#app-check-button").disabled = true;
+  releaseStatus("Preparando V" + target + "…");
+  try {
+    const destination = new URL("./", appRoot);
+    destination.searchParams.set("app-update", target);
+    // Verify the network HTML contains the requested version before ending the session.
+    const response = await fetch(destination, {cache:"no-store", credentials:"omit", redirect:"error", signal:AbortSignal.timeout(12000)});
+    if (!response.ok) throw new Error("shell_unavailable");
+    const html = new DOMParser().parseFromString(await response.text(), "text/html");
+    if (html.querySelector('meta[name="bussola-version"]')?.content !== target) throw new Error("shell_version_mismatch");
+    setUnauthenticated("Interface atualizada. Entre novamente com GitHub.");
+    window.location.replace(destination.href);
+  } catch {
+    releaseStatus("A nova interface ainda não está disponível. Tente novamente.", "warning");
+    installingRelease = false;
+    el("#app-update-button").disabled = false;
+    el("#app-check-button").disabled = false;
+  }
+}
+el("#app-check-button").addEventListener("click", checkRelease);
+el("#app-update-button").addEventListener("click", installRelease);
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register(new URL("sw.js", appRoot), {scope:appRoot.pathname, updateViaCache:"none"})
+    .then(registration => { serviceRegistration = registration; })
+    .catch(() => {});
+}
+void checkRelease();
+window.addEventListener("online", checkRelease);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) void checkRelease(); });
+window.setInterval(() => { if (!document.hidden) void checkRelease(); }, 300_000);
 
 el("#repo-form").addEventListener("submit", async (event) => {
   event.preventDefault();

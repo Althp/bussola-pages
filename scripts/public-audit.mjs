@@ -1,5 +1,7 @@
 // Public endpoints only: no credentials, cookies, panel content, or private data in logs.
 import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+const expected=JSON.parse(await readFile("version.json","utf8")).version;
 const worker="https://bussola.projetoalyson.workers.dev";
 const pages="https://althp.github.io";
 const options={redirect:"error",cache:"no-store",credentials:"omit"};
@@ -24,9 +26,11 @@ let published=false;
 for(let i=0;i<6;i++){
   try{
     const response=await read(pages+"/bussola-pages/?audit="+process.env.GITHUB_SHA);
-    if(response.ok && (await response.text()).includes("V1.1.0")){published=true;break;}
+    const html=await response.text();
+    const release=await read(pages+"/bussola-pages/version.json?audit="+process.env.GITHUB_SHA);
+    if(response.ok && html.includes('name="bussola-version" content="'+expected+'"') && release.ok && (await release.json()).version===expected){published=true;break;}
   }catch{}
   if(i<5)await new Promise(r=>setTimeout(r,10000));
 }
 assert.ok(published,"Could not verify the new public shell after deployment");
-console.log("PASS published public shell V1.1.0");
+console.log("PASS published public shell and release metadata V"+expected);
