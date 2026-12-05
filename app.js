@@ -1,3 +1,6 @@
+Warning: truncated output (original token count: 9182)
+Total output lines: 619
+
 import { normalizePanelRepository } from "./src/app-core.js";
 
 const API_ORIGIN = new URL(window.BUSSOLA_CONFIG?.apiOrigin || "https://bussola.projetoalyson.workers.dev").origin;
@@ -22,6 +25,8 @@ function setMessage(message, kind = "") {
 
 function clearDashboard() {
   el("#dashboard").hidden = true;
+  document.body.classList.remove("dashboard-ready");
+  selectArea("tab-overview");
   el("#metrics").replaceChildren();
   el("#focus-list").replaceChildren();
   el("#events-list").replaceChildren();
@@ -197,17 +202,18 @@ function filteredTable(rows, columns, emptyText, filterSpecs = []) {
   update(); return block;
 }
 
-function selectArea(tabId, focus = false) {
+function selectArea(tabId, focus = false, scrollToHeading = false) {
   activeTabId=tabId;
   for(const tab of document.querySelectorAll("#area-tabs [role=tab]")){
     const selected=tab.id===tabId;tab.setAttribute("aria-selected",String(selected));tab.tabIndex=selected?0:-1;
     el("#"+tab.getAttribute("aria-controls")).hidden=!selected;
   }
   if(focus) el("#"+tabId)?.focus({preventScroll:true});
+  else if(scrollToHeading) el("#dashboard-heading")?.scrollIntoView({block:"start",behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});
 }
 
 for(const tab of document.querySelectorAll("#area-tabs [role=tab]")){
-  tab.addEventListener("click",()=>selectArea(tab.id));
+  tab.addEventListener("click",()=>selectArea(tab.id,false,true));
   tab.addEventListener("keydown",event=>{
     const tabs=[...document.querySelectorAll("#area-tabs [role=tab]")], index=tabs.indexOf(tab);
     const next=event.key==="ArrowRight"?tabs[(index+1)%tabs.length]:event.key==="ArrowLeft"?tabs[(index-1+tabs.length)%tabs.length]:event.key==="Home"?tabs[0]:event.key==="End"?tabs.at(-1):null;
@@ -288,48 +294,7 @@ function renderFinance(data) {
   ], "Nenhuma compra de cartão disponível.", [{label:"cartão",value:r=>r.card},{label:"mês",value:r=>r.date?.slice(0,7)},{label:"categoria",value:r=>r.category},{label:"status",value:r=>prettyStatus(r.status)}]));
   detailBlock(target, "Faturas", filteredTable(finance.invoices, [
     { label: "Cartão", value: "card" }, { label: "Competência", value: "month" }, { label: "Vencimento", value: "due" }, { label: "Total", value: r => money(r.total, r.currency) }, { label: "Status", value: r => prettyStatus(r.status) },
-  ], "Nenhuma fatura disponível.", [{label:"cartão",value:r=>r.card},{label:"mês",value:r=>r.month},{label:"status",value:r=>prettyStatus(r.status)}]));
-  detailBlock(target, "Parcelas", filteredTable(finance.installments, [
-    { label: "Cartão", value: "card" }, { label: "Competência", value: "month" }, { label: "Vencimento", value: "due" }, { label: "Parcela", value: "number" }, { label: "Valor", value: r => money(r.amount, r.currency) }, { label: "Status", value: r => prettyStatus(r.status) },
-  ], "Nenhuma parcela disponível.", [{label:"cartão",value:r=>r.card},{label:"mês",value:r=>r.month},{label:"status",value:r=>prettyStatus(r.status)}]));
-}
-
-function renderEnglish(data, meta) {
-  const english = data.english || {};
-  const target = el("#english-details");
-  target.replaceChildren();
-  const check = meta.source_checks?.ingles?.state;
-  el("#english-source-state").textContent = check === "head_matched" ? "FONTE CONFERIDA" : check === "not_authorized" ? "FONTE SEM ACESSO" : "RESUMO DO CACHE";
-  detailBlock(target, "Hoje", detailMetrics([
-    ["Minutos registrados", english.minutes], ["Meta diária", english.goal == null ? null : `${english.goal} min`], ["Faltam", english.remaining == null ? null : `${english.remaining} min`], ["Sessões", english.sessions], ["Saldo devedor", english.debt_minutes == null ? null : `${english.debt_minutes} min`], ["Nível registrado", english.level],
-  ]));
-  const todayNotes = document.createElement("ul");
-  todayNotes.className = "detail-list";
-  for (const [label,value] of [["Próximo conteúdo",english.next],["Situação do registro",prettyStatus(english.record_status)],["Dia encerrado",english.day_closed == null ? "Não informado" : english.day_closed ? "Sim" : "Não"],["Tempo estimado",english.estimated == null ? "Não informado" : english.estimated ? "Sim" : "Não"]]) {const li=document.createElement("li");const strong=document.createElement("strong");strong.textContent=label+": ";li.append(strong,document.createTextNode(String(value ?? "Não informado")));todayNotes.append(li);}
-  detailBlock(target, "Registro e continuidade", todayNotes);
-  const previous = english.previous_day || {};
-  detailBlock(target, `Dia anterior${previous.date ? ` · ${previous.date}` : ""}`, detailMetrics([
-    ["Minutos", previous.minutes == null ? null : `${previous.minutes} min`], ["Sessões", previous.sessions], ["Restantes", previous.remaining == null ? null : `${previous.remaining} min`], ["Tempo estimado", previous.estimated == null ? null : previous.estimated ? "Sim" : "Não"],
-  ]));
-  target.append(notice("Esta visão usa os indicadores pedagógicos resumidos e validados pelo PERSONAL-OS. O histórico bruto das aulas não é copiado para o Pages."));
-}
-
-const CAREER_LABELS = {
-  document_requests_draft:"Pedidos de documentos em rascunho", recruiter_query_draft:"Consultas a recrutadores em rascunho", references_reviewed:"Referências revisadas", public_summary_active:"Resumos públicos ativos", no_min_experience:"Oportunidades sem experiência mínima", reserve_investigated:"Reservas investigadas", geographic_exceptions_authorized:"Exceções geográficas autorizadas", complementary_cv_drafts:"Currículos complementares em rascunho", application_drafts_verified:"Candidaturas verificadas", application_drafts_recipient_pending:"Destinatários pendentes", application_drafts_attachments:"Anexos preparados", application_checklists_prepared:"Listas de candidatura preparadas", approved_cvs:"Currículos aprovados", cv_exports:"Exportações de currículo", complementary_cv_reviewed:"Complementares revisados", job_orders_pending_new_preparations:"Vagas aguardando nova preparação"
-};
-
-function renderCareer(data, meta) {
-  const career = data.career || {};
-  const target = el("#career-details");
-  target.replaceChildren();
-  const check = meta.source_checks?.carreira?.state;
-  el("#career-source-state").textContent = check === "head_matched" ? "FONTE CONFERIDA" : check === "not_authorized" ? "FONTE SEM ACESSO" : "RESUMO DO CACHE";
-  detailBlock(target, "Visão geral", detailMetrics([
-    ["Oportunidades ativas", career.active], ["Empregadores distintos", career.distinct_employers], ["Em preparação", career.preparing_count], ["Entrevistas confirmadas", career.confirmed_interviews], ["Registros formais pendentes", career.formal_registrations_pending], ["Destinatários pendentes", career.application_recipients_pending],
-  ]));
-  detailBlock(target, "Empresas acompanhadas", filteredTable(career.companies, [
-    { label: "Empresa", value: "name" }, { label: "Situação registrada", value: r => prettyStatus(r.status) },
-  ], "A lista de empresas não está disponível no resumo atual.", [{label:"situação",value:r=>prettyStatus(r.status)}]));
+  ], "Nenhuma fatura dispon…1182 tokens truncated…;
   detailBlock(target, "Candidaturas em preparação", filteredTable(career.preparing_companies, [
     { label: "Empresa", value: "name" }, { label: "Etapas", value: r => `${r.steps_done ?? "—"} / ${r.steps_total ?? "—"}` }, { label: "Currículo", value: "cv_version" }, { label: "Status", value: r => prettyStatus(r.status) },
   ], "Nenhuma candidatura em preparação registrada.", [{label:"situação",value:r=>prettyStatus(r.status)}]));
@@ -389,6 +354,7 @@ function renderPanel(payload, repository) {
 
   clearDashboard();
   el("#dashboard").hidden = false;
+  document.body.classList.add("dashboard-ready");
   el("#panel-title").textContent = repository;
   el("#source-meta").textContent = `Versão ${meta.version || "—"} · ${meta.date || "—"} · commit ${(meta.commit || "").slice(0, 8)}`;
 

@@ -17,7 +17,7 @@ Interface estática publicada no GitHub Pages. O login OAuth e a leitura privada
 - **Finanças:** seletor de competência com todos os meses disponíveis, resumo por moeda, fechamento, saldos, lançamentos, cartões, compras, faturas e parcelas. Tabelas têm busca, filtros e paginação; a projeção não corta os resultados por uma quantidade fixa de linhas.
 - **Inglês:** indicadores de hoje e do dia anterior, histórico de sessões, temas, duração registrada e vocabulário com revisão. Respostas, evidências, exemplos e transcrições integrais não são enviados ao Pages.
 - **Carreira:** oportunidades e empregadores acompanhados, busca por empresa e status, preparação de candidaturas, entrevistas, distribuição por visto/localização, retornos e métricas documentais. Currículos e documentos pessoais não são copiados para o Pages.
-- **Organização:** abas para Visão geral, Finanças, Inglês, Carreira, Rotina e agenda e Sincronização; navegação por teclado e controles adaptados ao celular.
+- **Organização:** abas para Visão geral, Finanças, Inglês, Carreira, Rotina e agenda e Sincronização; em celular e tablet vertical, a navegação fica fixa na parte inferior, com ícones e espaço reservado para não cobrir o conteúdo.
 - **Atualização e integridade:** “Atualizar painel” consulta novamente as fontes e mostra horário e estado de verificação de cada área.
 - **Instalação:** o site pode ser instalado como PWA em navegadores compatíveis; o modo offline abre somente a interface estática.
 

@@ -59,7 +59,7 @@
     </section>
 
     <section id="dashboard" hidden>
-      <div class="section-heading dashboard-heading">
+      <div id="dashboard-heading" class="section-heading dashboard-heading">
         <div><p class="eyebrow">CACHE VERIFICADO</p><h2 id="panel-title">Painel</h2></div>
         <div class="refresh-tools">
           <p class="source-meta" id="source-meta"></p>
@@ -67,16 +67,16 @@
           <button id="refresh-button" class="button secondary" type="button" disabled>Atualizar painel</button>
         </div>
       </div>
-      <div class="metrics" id="metrics"></div>
       <nav id="area-tabs" class="area-tabs" role="tablist" aria-label="Áreas do painel">
-        <button id="tab-overview" class="area-tab" type="button" role="tab" aria-selected="true" aria-controls="overview-area">Visão geral</button>
-        <button id="tab-finance" class="area-tab" type="button" role="tab" aria-selected="false" aria-controls="finance-area" tabindex="-1">Finanças</button>
-        <button id="tab-english" class="area-tab" type="button" role="tab" aria-selected="false" aria-controls="english-area" tabindex="-1">Inglês</button>
-        <button id="tab-career" class="area-tab" type="button" role="tab" aria-selected="false" aria-controls="career-area" tabindex="-1">Carreira</button>
-        <button id="tab-routine" class="area-tab" type="button" role="tab" aria-selected="false" aria-controls="routine-area" tabindex="-1">Rotina e agenda</button>
-        <button id="tab-sync" class="area-tab" type="button" role="tab" aria-selected="false" aria-controls="sync-area" tabindex="-1">Sincronização</button>
+        <button id="tab-overview" class="area-tab" type="button" role="tab" aria-label="Visão geral" aria-selected="true" aria-controls="overview-area"><span class="tab-icon" aria-hidden="true">⌂</span><span class="tab-label-full" aria-hidden="true">Visão geral</span><span class="tab-label-short" aria-hidden="true">Início</span></button>
+        <button id="tab-finance" class="area-tab" type="button" role="tab" aria-label="Finanças" aria-selected="false" aria-controls="finance-area" tabindex="-1"><span class="tab-icon" aria-hidden="true">$</span><span class="tab-label-full" aria-hidden="true">Finanças</span><span class="tab-label-short" aria-hidden="true">Finanças</span></button>
+        <button id="tab-english" class="area-tab" type="button" role="tab" aria-label="Inglês" aria-selected="false" aria-controls="english-area" tabindex="-1"><span class="tab-icon" aria-hidden="true">Aa</span><span class="tab-label-full" aria-hidden="true">Inglês</span><span class="tab-label-short" aria-hidden="true">Inglês</span></button>
+        <button id="tab-career" class="area-tab" type="button" role="tab" aria-label="Carreira" aria-selected="false" aria-controls="career-area" tabindex="-1"><span class="tab-icon" aria-hidden="true">↗</span><span class="tab-label-full" aria-hidden="true">Carreira</span><span class="tab-label-short" aria-hidden="true">Carreira</span></button>
+        <button id="tab-routine" class="area-tab" type="button" role="tab" aria-label="Rotina e agenda" aria-selected="false" aria-controls="routine-area" tabindex="-1"><span class="tab-icon" aria-hidden="true">☷</span><span class="tab-label-full" aria-hidden="true">Rotina e agenda</span><span class="tab-label-short" aria-hidden="true">Rotina</span></button>
+        <button id="tab-sync" class="area-tab" type="button" role="tab" aria-label="Sincronização" aria-selected="false" aria-controls="sync-area" tabindex="-1"><span class="tab-icon" aria-hidden="true">↻</span><span class="tab-label-full" aria-hidden="true">Sincronização</span><span class="tab-label-short" aria-hidden="true">Status</span></button>
       </nav>
       <section id="overview-area" class="tab-panel" role="tabpanel" aria-labelledby="tab-overview" tabindex="0">
+        <div class="metrics" id="metrics"></div>
         <article class="panel overview-note"><p class="eyebrow">RESUMO DO PAINEL</p><h3>Suas áreas em um só lugar</h3><p class="muted">Use as abas para consultar Finanças, Inglês, Carreira e sua rotina. O horário acima indica a última leitura concluída.</p></article>
       </section>
       <section id="finance-area" class="panel detail-panel tab-panel" role="tabpanel" aria-labelledby="tab-finance" tabindex="0" hidden>
