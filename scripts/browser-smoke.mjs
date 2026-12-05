@@ -30,6 +30,11 @@ try {
       const context=await browser.newContext({...profile,serviceWorkers:"block"});
       // This synthetic login is injected by the test only; no real OAuth request or token.
       await context.addInitScript(({api})=>{
+        const originalTimeout=window.setTimeout.bind(window);
+        window.setTimeout=(fn,ms,...args)=>{
+          if(ms>=590000 && ms<=600000)window.__testExpiry=fn;
+          return originalTimeout(fn,ms,...args);
+        };
         const originalInterval=window.setInterval.bind(window);
         window.setInterval=(fn,ms,...args)=>{
           if(ms===120000)window.__testRefresh=fn;
@@ -90,6 +95,11 @@ try {
       await page.locator("#career-subtab-companies").click();
       assert.match(await page.locator("#career-subpanel-companies").innerText(),/Empresa fictícia/);
       assert.match(await page.locator("#career-source-state").innerText(),/SEM ACESSO/);await fit();
+      if(name!=="desktop"){
+        await page.setViewportSize({width:profile.viewport.height,height:profile.viewport.width});
+        for(const area of ["overview","finance","english","career","routine","sync"]){await page.locator("#tab-"+area).click();await fit();}
+        await page.setViewportSize(profile.viewport);
+      }
       const beforeAuto=panelReads;
       await page.evaluate(()=>window.__testRefresh());
       await page.waitForFunction(()=>!document.querySelector("#refresh-button").disabled);
@@ -122,9 +132,40 @@ try {
       await page.locator("#refresh-button").click();
       await page.locator("#dashboard").waitFor({state:"hidden"});
       assert.match(await page.locator("#login-button").innerText(),/Entrar com GitHub/);
+      panelMode="ready";
+      await page.locator("#login-button").click();
+      await page.waitForFunction(()=>!document.querySelector("#load-button").disabled);
+      await page.locator("#load-button").click();
+      await page.locator("#dashboard").waitFor({state:"visible"});
+      await page.evaluate(()=>window.__testExpiry());
+      assert.equal(await page.locator("#dashboard").isHidden(),true);
+      assert.equal(await page.locator("#finance-details").innerText(),"");
+      assert.match(await page.locator("#message").innerText(),/sessão expirou/i);
       assert.deepEqual(errors,[]);
       await context.close();
       console.log("PASS "+name);
+      if(name==="desktop"){
+        const pwa=await browser.newContext({serviceWorkers:"allow"});
+        try{
+          const offline=await pwa.newPage();
+          await offline.goto(origin);
+          await offline.waitForFunction(()=>Boolean(navigator.serviceWorker.controller),{},{timeout:20000});
+          const entries=await offline.evaluate(async()=>{
+            const keys=await caches.keys();
+            return Promise.all(keys.map(async key=>({key,paths:(await (await caches.open(key)).keys()).map(r=>new URL(r.url).pathname).sort()})));
+          });
+          assert.equal(entries.length,1);
+          assert.equal(entries[0].key,"bussola-pages-shell-v8");
+          assert.deepEqual(entries[0].paths,["/","/app.js","/assets/icon-192.png","/assets/icon-512.png","/config.js","/index.html","/manifest.webmanifest","/src/app-core.js","/styles.css"].sort());
+          await pwa.setOffline(true);
+          await offline.reload();
+          await offline.locator("#login-button").waitFor({state:"visible"});
+          assert.match(await offline.locator("#login-button").innerText(),/Entrar com GitHub/);
+          assert.equal(await offline.locator("#dashboard").isHidden(),true);
+          assert.deepEqual(await offline.evaluate(()=>({local:localStorage.length,session:sessionStorage.length})),{local:0,session:0});
+          console.log("PASS PWA static-only offline cache");
+        }finally{await pwa.close();}
+      }
     }finally{await browser.close();}
   }
 }finally{await new Promise(r=>server.close(r));}
