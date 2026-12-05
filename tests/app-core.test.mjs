@@ -43,6 +43,7 @@ test("PWA tem manifesto instalável e ícones PNG nos tamanhos exigidos", () => 
 
 test("service worker mantém cache limitado ao shell estático e não atende APIs externas", () => {
   const sw=readFileSync(new URL("../sw.js",import.meta.url),"utf8");
+  assert.match(sw,/bussola-pages-shell-v2/);
   assert.match(sw,/request\.method !== "GET"/);
   assert.match(sw,/url\.origin !== self\.location\.origin/);
   assert.match(sw,/request\.mode === "navigate"/);
