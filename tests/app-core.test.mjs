@@ -160,3 +160,14 @@ test("analytics avoid mixing currencies, unknown values and current-day closure"
  assert.equal(deriveAlerts({finance:{pending_previous_days:0,current_day_status:"em andamento"}}).length,0);
  assert.equal(deriveAlerts({english:{remaining:10}},{source_checks:{carreira:{state:"not_authorized"}}}).length,2);
 });
+
+test("catalog covers exactly forty modules and preserves partial/denied status",async()=>{
+ const {CATALOG_AREAS,catalogState}=await import("../src/app-core.js");
+ assert.deepEqual(Object.values(CATALOG_AREAS).map(x=>x.length),[16,7,7,10]);
+ assert.equal(catalogState("indexed"),"Somente indexado");
+ assert.equal(catalogState("not_authorized"),"Sem autorização");
+ const app=readFileSync(new URL("../app.js",import.meta.url),"utf8");
+ assert.match(app,/moduleMemory\.clear\(\)/);
+ assert.match(app,/query\.set\("known",prior\.sha\)/);
+ assert.match(app,/moduleMemory\.delete\(key\)/);
+});

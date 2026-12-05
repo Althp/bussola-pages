@@ -99,3 +99,13 @@ export function deriveAlerts(data={},meta={}){
  }
  return result;
 }
+
+export const CATALOG_AREAS=Object.freeze({
+ personal:Object.freeze(["painel","financas","ingles","carreira","tarefas","agenda","rotina","objetivos","projetos","biblia","historico","memoria","decisoes","auditoria","melhorias","sistema"]),
+ english:Object.freeze(["aulas","sessoes","vocabulario","desempenho","dificuldades","banco_horas","revisoes"]),
+ career:Object.freeze(["vagas","candidaturas","curriculos","documentos","historico","estrategia","dossies"]),
+ finance:Object.freeze(["contas","saldos","lancamentos","cartoes","faturas","parcelas","compromissos","fechamentos","historico","planejamento"])
+});
+export function catalogState(state){
+ return ({ready:"Conferido",available:"Disponível",partial:"Parcial",indexed:"Somente indexado",stale:"Divergente",not_authorized:"Sem autorização",unsupported:"Contrato não suportado",invalid:"Inválido",unchanged:"SHA inalterado",unavailable:"Indisponível"})[state]||"Não conferido";
+}

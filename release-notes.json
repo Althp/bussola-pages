@@ -1,12 +1,21 @@
 {
-  "backend": "0.2.4",
+  "backend": "0.2.5",
   "date": "2026-12-05",
   "notes": [
-    "Painéis analíticos de finanças, inglês, carreira e produtividade.",
-    "Integração incremental do contrato JSON modular V2.1, com fallback rotulado.",
-    "Alertas internos, consultas sob demanda e redução de renderizações redundantes."
+    "Catálogo de 40 módulos com integridade, cobertura e consulta sob demanda.",
+    "Linha do tempo filtrável e atualização incremental por SHA em memória.",
+    "Diagnóstico público de versão, commit, implantação e capacidades do Worker."
   ],
   "previous": [
+    {
+      "version": "1.4.0",
+      "date": "2026-12-05",
+      "notes": [
+        "Painéis analíticos de finanças, inglês, carreira e produtividade.",
+        "Integração incremental do contrato JSON modular V2.1, com fallback rotulado.",
+        "Alertas internos, consultas sob demanda e redução de renderizações redundantes."
+      ]
+    },
     {
       "version": "1.3.0",
       "date": "2026-12-05",

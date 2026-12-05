@@ -1,4 +1,4 @@
-import { normalizePanelRepository, compareVersions, validateReleaseManifest, verifyReleaseFiles, dailyStudy, deriveAlerts, financialSeries } from "./src/app-core.js?v=__BUSSOLA_VERSION__";
+import { normalizePanelRepository, compareVersions, validateReleaseManifest, verifyReleaseFiles, dailyStudy, deriveAlerts, financialSeries, CATALOG_AREAS, catalogState } from "./src/app-core.js?v=__BUSSOLA_VERSION__";
 
 const API_ORIGIN = new URL(window.BUSSOLA_CONFIG?.apiOrigin || "https://bussola.projetoalyson.workers.dev").origin;
 const API = API_ORIGIN + "/api";
@@ -18,6 +18,7 @@ const activeSubtabs = new Map();
 let requestEpoch = 0;
 let pendingRead = null;
 const auxiliaryReads = new Set();
+const moduleMemory = new Map();
 let panelFingerprint = null;
 let autoEnabled = false;
 let lastReadAt = 0;
@@ -75,6 +76,9 @@ function setMessage(message, kind = "") {
 
 function clearDashboard() {
   panelFingerprint = null;
+  moduleMemory.clear();
+  el("#catalog-root").replaceChildren();
+  el("#timeline-root").replaceChildren();
   el("#notifications").replaceChildren();
   el("#routine-details").replaceChildren();
   el("#dashboard").hidden = true;
@@ -475,6 +479,112 @@ function monthlyComparison(target,finance){
     return block;
   });
 }
+
+const hash40=v=>typeof v==="string"&&/^[a-f0-9]{40}$/.test(v);
+const catalogLabels={personal:"PERSONAL-OS",english:"Inglês",career:"Carreira",finance:"Finanças"};
+function textLine(value){const p=document.createElement("p");p.className="muted";p.textContent=String(value);return p;}
+function catalogRecords(rows, label){
+ const allowed=(Array.isArray(rows)?rows:[]).filter(x=>x&&typeof x==="object"&&!Array.isArray(x));
+ const keys=[...new Set(allowed.flatMap(r=>Object.keys(r)))].filter(k=>/^[\p{L}\p{N}_ /.-]{1,80}$/u.test(k)).slice(0,30);
+ if(!keys.length)return notice("Sem registros exibíveis.");
+ return filteredTable(allowed,keys.map(k=>({label:k.replaceAll("_"," "),value:r=>Array.isArray(r[k])?r[k].map(String).join(" · "):r[k]===null||r[k]===undefined?"—":String(r[k])})),"Nenhum registro disponível.",keys.includes("status")?[{label:"status",value:r=>r.status}]:[]);
+}
+function renderCatalogModule(payload){
+ const block=document.createElement("div");block.className="detail-content";
+ const data=payload.data||{};
+ block.append(notice("Cobertura: "+catalogState(payload.coverage)+" · SHA "+(hash40(payload.sha)?payload.sha:"—")+" · geração "+(payload.updated_on||"—"),payload.coverage==="available"?"":"warning"));
+ detailBlock(block,"Inventário",detailMetrics([["Documentos",data.document_count],["Referências sob demanda",data.reference_count]]));
+ if(data.metadata_only)block.append(notice("Conteúdo protegido: somente inventário. Não são exibidos corpos de documentos privados."));
+ for(const table of Array.isArray(data.tables)?data.tables:[]){
+  if(!Array.isArray(table.columns)||!Array.isArray(table.rows))continue;
+  const cols=table.columns.slice(0,30);
+  detailBlock(block,"Tabela registrada",filteredTable(table.rows,cols.map((c,i)=>({label:String(c),value:r=>r?.[i]})),"Nenhuma linha registrada."));
+ }
+ if(Array.isArray(data.records)&&data.records.length)detailBlock(block,"Registros",catalogRecords(data.records));
+ if(Array.isArray(data.vacancies)&&data.vacancies.length){
+  block.append(notice("Menções registradas de vagas, salários e vistos; não comprovam oferta aberta."));
+  detailBlock(block,"Dossiês de vagas",catalogRecords(data.vacancies));
+ }
+ for(const e of Array.isArray(data.entities)?data.entities:[])if(Array.isArray(e?.records)&&e.records.length)detailBlock(block,String(e.kind||"Entidades"),catalogRecords(e.records));
+ return block;
+}
+async function catalogRequest(area,module,signal,valid){
+ const query=new URLSearchParams({mode:"catalog",area});
+ if(module)query.set("module",module);
+ const key=area+"/"+(module||""),prior=moduleMemory.get(key);
+ if(module&&module!=="timeline"&&hash40(prior?.sha))query.set("known",prior.sha);
+ const {response,body}=await apiGet("/details?"+query,signal);
+ if(response.status===401){if(valid())expireSession();throw Error("session");}
+ if(!valid())throw Error("cancelled");
+ if(!response.ok||!body||typeof body.state!=="string"){moduleMemory.delete(key);return {state:"unavailable"};}
+ if(body.state==="unchanged"){
+  if(!prior||!hash40(body.sha)||body.sha!==prior.sha){moduleMemory.delete(key);return {state:"invalid"};}
+  return {...prior,head:body.head,coverage:body.coverage||prior.coverage,reused:true};
+ }
+ if(module&&body.state==="ready"&&hash40(body.sha))moduleMemory.set(key,body);
+ else if(module)moduleMemory.delete(key);
+ return body;
+}
+function buildCatalog(){
+ const root=el("#catalog-root");root.replaceChildren();
+ const summary=document.createElement("p");summary.className="muted";summary.textContent="40 módulos previstos nos quatro repositórios. Abra uma área para verificar o manifesto.";
+ root.append(summary);
+ for(const [area,ids] of Object.entries(CATALOG_AREAS)){
+  const section=document.createElement("section");section.className="catalog-section";
+  const heading=document.createElement("h4");heading.textContent=catalogLabels[area]+" · "+ids.length+" módulos";section.append(heading);
+  auxiliaryButton(section,"Consultar catálogo",async(signal,valid)=>{
+   const manifest=await catalogRequest(area,null,signal,valid);
+   const block=document.createElement("div");block.className="detail-content";
+   if(manifest.state!=="ready"||!Array.isArray(manifest.modules)){
+    block.append(notice("Catálogo "+catalogState(manifest.state)+". Se o Worker anterior estiver ativo, use as áreas legadas.","warning"));return block;
+   }
+   block.append(textLine("Contrato "+(manifest.contract_version||"—")+" · HEAD "+(hash40(manifest.head)?manifest.head:"—")));
+   for(const id of ids){
+    const spec=manifest.modules.find(x=>x.id===id)||{state:"unavailable"};
+    const row=document.createElement("div");row.className="catalog-item";
+    const title=document.createElement("strong");title.textContent=id.replaceAll("_"," ");row.append(title,textLine(catalogState(spec.state)+" · "+(spec.source_count??"—")+" fontes"+(hash40(spec.sha)?" · SHA "+spec.sha:"")));
+    if(["available","partial","indexed"].includes(spec.state)){
+     auxiliaryButton(row,"Abrir módulo",async(s,v)=>{
+      const payload=await catalogRequest(area,id,s,v);
+      if(payload.state!=="ready")return notice("Módulo "+catalogState(payload.state)+". Dados anteriores descartados.","warning");
+      const view=renderCatalogModule(payload);
+      if(payload.reused)view.prepend(notice("SHA inalterado: projeção reaproveitada em memória."));
+      if(payload.head!==manifest.head)view.prepend(notice("HEAD mudou desde o catálogo; esta leitura foi verificada separadamente.","warning"));
+      return view;
+     });
+    }
+    block.append(row);
+   }return block;
+  });
+  root.append(section);
+ }
+}
+function buildTimeline(){
+ const root=el("#timeline-root");root.replaceChildren();
+ auxiliaryButton(root,"Consultar linha do tempo",async(signal,valid)=>{
+  const payload=await catalogRequest("personal","timeline",signal,valid);
+  const block=document.createElement("div");block.className="detail-content";
+  if(payload.state!=="ready"||!Array.isArray(payload.events)){block.append(notice("Linha do tempo "+catalogState(payload.state)+". Requer acesso às fontes privadas e hashes compatíveis.","warning"));return block;}
+  block.append(notice("Cobertura parcial: registros datados, não ações únicas. Eventos programados não equivalem a concluídos.","warning"));
+  block.append(textLine("SHA "+(hash40(payload.sha)?payload.sha:"—")+" · "+payload.events.length+" registros"));
+  detailBlock(block,"Eventos",filteredTable([...payload.events].sort((a,b)=>String(b.date).localeCompare(String(a.date))),[{label:"Data",value:"date"},{label:"Tipo",value:"kind"},{label:"Registro",value:"title"}],"Nenhum registro.",[{label:"mês",value:r=>r.date?.slice(0,7)},{label:"tipo",value:r=>r.kind}]));
+  return block;
+ });
+}
+async function checkLiveBackend(){
+ const fields=["#about-live-backend","#about-worker-commit","#about-worker-deploy","#about-worker-capabilities"];
+ for(const id of fields)el(id).textContent="Não conferido";
+ try{
+  const r=await fetch(API+"/version",{cache:"no-store",credentials:"omit",redirect:"error",signal:AbortSignal.timeout(12000)});
+  if(!r.ok)throw Error("version");
+  const v=await r.json();compareVersions(v.version,v.version);
+  el(fields[0]).textContent="V"+v.version;
+  el(fields[1]).textContent=hash40(v.commit)?v.commit:"Não identificado";
+  el(fields[2]).textContent=typeof v.deployment_id==="string"?v.deployment_id.slice(0,80):"Não identificado";
+  el(fields[3]).textContent=Array.isArray(v.capabilities)?v.capabilities.filter(x=>typeof x==="string").slice(0,20).join(" · "):"Não declaradas";
+ }catch{el(fields[0]).textContent="Sem confirmação pública (Worker anterior, CORS ou rede)";}
+}
+
 function renderProductivity(data,meta){
   const root=el("#routine-details");root.replaceChildren();
   const tasks=data.tasks||{},maintenance=data.maintenance||{},reminders=data.reminders||{};
@@ -733,6 +843,8 @@ function renderPanel(payload, repository) {
   renderSync(meta,data);
   renderProductivity(data,meta);
   renderNotifications(data,meta);
+  buildCatalog();
+  buildTimeline();
   selectArea(selectedTabId);
   const checkedAt = meta.checked_at ? new Date(meta.checked_at) : new Date();
   el("#last-read-at").textContent = `Última leitura: ${Number.isNaN(checkedAt.valueOf()) ? "agora" : new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(checkedAt)}`;
@@ -894,7 +1006,7 @@ el("#about-commit").textContent = "__BUSSOLA_COMMIT__".slice(0,12);
 function toggleAbout(show) {
   el("#app-about").hidden = !show;
   el("#app-about-button").setAttribute("aria-expanded", String(show));
-  if (show) { if(!diagnosed) void diagnoseConnection(); }
+  if (show) { if(!diagnosed) void diagnoseConnection(); void checkLiveBackend(); }
 }
 el("#app-about-button").addEventListener("click",()=>toggleAbout(el("#app-about").hidden));
 el("#app-about-close").addEventListener("click",()=>toggleAbout(false));

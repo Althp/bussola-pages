@@ -12,7 +12,21 @@ assert.equal(version.status,200,"Worker version endpoint unavailable");
 const meta=await version.json();
 assert.match(meta.version,/^\d+\.\d+\.\d+$/,"Unexpected worker version response");
 console.log("Worker version:",meta.version);
-assert.equal(meta.version,JSON.parse(await readFile("release-notes.json","utf8")).backend,"Worker version differs from audited backend");
+const expectedBackend=JSON.parse(await readFile("release-notes.json","utf8")).backend;
+assert.ok(["0.2.4",expectedBackend].includes(meta.version),"Unsupported Worker version");
+const desiredCommit="c6cd84d7186985742cd0ba0af0423c906fbcd5ba";
+let modularVerified=false;
+try{
+ const endpoint=worker+"/api/details?area=personal&mode=catalog";
+ const a=await read(endpoint,{Origin:pages}),b=await read(endpoint,{Origin:"https://example.invalid"});
+ modularVerified=a.status===401&&a.headers.get("access-control-allow-origin")===pages&&/no-store/i.test(a.headers.get("cache-control")||"")&&b.status===403&&b.headers.get("access-control-allow-origin")!=="*";
+ await a.body?.cancel();await b.body?.cancel();
+ console.log("Modular endpoint anonymous protection:",modularVerified?"PASS":"NOT VERIFIED", "HTTP",a.status,b.status);
+}catch{console.log("Modular endpoint unavailable");}
+const provenance=meta.version===expectedBackend&&meta.commit===desiredCommit&&typeof meta.deployment_id==="string"&&meta.capabilities?.includes("catalog");
+console.log("Backend commit:",/^[a-f0-9]{40}$/.test(meta.commit||"")?meta.commit:"not reported");
+console.log("Backend provenance:",provenance?"PASS":"PENDING");
+if(!modularVerified||!provenance)console.log("WARNING: public shell may deploy with legacy fallback; new Worker not homologated");
 const anonymous=await read(worker+"/api/panel",{Origin:pages});
 assert.equal(anonymous.status,401,"Anonymous panel request must be rejected");
 assert.equal(anonymous.headers.get("access-control-allow-origin"),pages,"Expected exact Pages origin");

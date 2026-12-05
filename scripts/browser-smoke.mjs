@@ -69,6 +69,14 @@ try {
         if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers});
         if(url.includes("/auth/logout"))return route.fulfill({status:200,headers,json:{ok:true}});
         if(url.includes("/auth/status"))return route.fulfill({status:200,headers,json:{configured:true,authenticated:false}});
+        if(url.includes("/api/version"))return route.fulfill({status:200,headers,json:{version:"0.2.5",commit:"a".repeat(40),deployment_id:"synthetic",capabilities:["catalog","timeline"]}});
+        if(url.includes("/details?")&&url.includes("mode=catalog")){
+          const q=new URL(url).searchParams,sha="b".repeat(40),head="a".repeat(40);
+          if(q.get("module")==="timeline")return route.fulfill({status:200,headers,json:{state:"ready",head,sha,coverage:"partial",events:[{date:"2099-01-01",kind:"teste",title:"Evento fictício"}]}});
+          if(q.get("known")===sha)return route.fulfill({status:200,headers,json:{state:"unchanged",head,sha,coverage:"available"}});
+          if(q.get("module"))return route.fulfill({status:200,headers,json:{state:"ready",head,sha,coverage:"available",data:{document_count:1,records:[{status:"Teste modular"}]}}});
+          return route.fulfill({status:200,headers,json:{state:"ready",head,contract_version:"2.1.0",modules:[{id:"tarefas",state:"available",source_count:1,sha}]}});
+        }
         if(url.includes("/details?"))return route.fulfill({status:200,headers,json:{state:"ready",contract_version:"2.1.0",head:"a".repeat(40),modules:[{module:"objetivos",state:"available",data:{objectives:[{"Objetivo":"Meta fictícia","Indicador":"Teste","Prazo":"2099","Situação":"aberto"}]}}]}});
         panelReads++;
         if(panelMode==="error")return route.fulfill({status:503,headers,json:{error:"unavailable"}});
@@ -115,6 +123,16 @@ try {
       await page.locator("#tab-routine").click();
       await page.locator("#routine-details").getByRole("button",{name:"Consultar detalhes JSON V2.1"}).click();
       await page.waitForFunction(()=>document.querySelector("#routine-details").textContent.includes("Meta fictícia"));
+      await fit();
+      await page.locator("#timeline-root").getByRole("button",{name:"Consultar linha do tempo"}).click();
+      await page.waitForFunction(()=>document.querySelector("#timeline-root").textContent.includes("Evento fictício"));
+      await page.locator("#tab-sync").click();
+      const section=page.locator("#catalog-root .catalog-section").first();
+      await section.getByRole("button",{name:"Consultar catálogo"}).click();
+      await section.getByRole("button",{name:"Abrir módulo"}).click();
+      await page.waitForFunction(()=>document.querySelector("#catalog-root").textContent.includes("Teste modular"));
+      await section.getByRole("button",{name:"Abrir módulo"}).click();
+      await page.waitForFunction(()=>document.querySelector("#catalog-root").textContent.includes("SHA inalterado"));
       await fit();
       await page.locator("#tab-finance").click();
       assert.equal(await page.locator(".currency-card").count(),1);
@@ -180,7 +198,7 @@ try {
       await page.reload();
       await page.locator("#app-about-button").click();
       await page.waitForFunction(()=>document.querySelector("#about-diagnostic").textContent.includes("API acessível"));
-      assert.match(await page.locator("#about-history").innerText(),/V1.4.0/);
+      assert.match(await page.locator("#about-history").innerText(),/V1.5.0/);
       await page.locator("#app-about-close").click();
       assert.equal(await page.locator("#repo-input").inputValue(),"https://github.com/Althp/PERSONAL-OS");
       assert.equal(await page.locator("#dashboard").isHidden(),true);

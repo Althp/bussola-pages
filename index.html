@@ -47,7 +47,11 @@
       <dl class="about-grid">
         <div><dt>Versão em execução</dt><dd id="about-local">—</dd></div>
         <div><dt>Versão publicada</dt><dd id="about-remote">Não conferida</dd></div>
-        <div><dt>Backend validado na publicação</dt><dd id="about-backend">—</dd></div>
+        <div><dt>Backend esperado</dt><dd id="about-backend">—</dd></div>
+        <div><dt>Backend em produção</dt><dd id="about-live-backend">Não conferido</dd></div>
+        <div><dt>Commit do Worker</dt><dd id="about-worker-commit">—</dd></div>
+        <div><dt>Implantação do Worker</dt><dd id="about-worker-deploy">—</dd></div>
+        <div><dt>Capacidades do Worker</dt><dd id="about-worker-capabilities">—</dd></div>
         <div><dt>Cache da interface</dt><dd id="about-cache">—</dd></div>
         <div><dt>Commit da interface</dt><dd id="about-commit">—</dd></div>
         <div><dt>Última verificação</dt><dd id="about-checked">—</dd></div>
@@ -124,6 +128,7 @@
       </section>
       <section id="routine-area" class="tab-panel" role="tabpanel" aria-labelledby="tab-routine" tabindex="0" hidden>
         <div id="routine-details" class="panel detail-content"></div>
+        <section class="panel analytics-panel" aria-labelledby="timeline-title"><h3 id="timeline-title">Linha do tempo pessoal</h3><div id="timeline-root"></div></section>
         <div class="lower-grid">
           <article class="panel"><p class="eyebrow">PRIORIDADES</p><h3>Foco do dia</h3><ul id="focus-list" class="list"></ul><p id="focus-empty" class="muted" hidden>Sem prioridades registradas.</p></article>
           <article class="panel"><p class="eyebrow">AGENDA</p><h3>Próximos eventos</h3><ul id="events-list" class="list"></ul><p id="events-empty" class="muted" hidden>Sem eventos registrados.</p></article>
@@ -133,6 +138,7 @@
       </section>
       <section id="sync-area" class="tab-panel" role="tabpanel" aria-labelledby="tab-sync" tabindex="0" hidden>
         <div class="panel"><p class="eyebrow">INTEGRIDADE DAS FONTES</p><h3>Estado da sincronização</h3><div id="sync-details" class="sync-details"></div></div>
+        <section class="panel analytics-panel" aria-labelledby="catalog-title"><h3 id="catalog-title">Central de integridade JSON</h3><p class="hint">Catálogo privado, leitura por módulo. Cobertura parcial ou indexada não significa dados completos.</p><div id="catalog-root"></div></section>
       </section>
     </section>
 
