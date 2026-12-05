@@ -30,12 +30,19 @@ try {
       const context=await browser.newContext({...profile,serviceWorkers:"block"});
       // This synthetic login is injected by the test only; no real OAuth request or token.
       await context.addInitScript(({api})=>{
+        const originalInterval=window.setInterval.bind(window);
+        window.setInterval=(fn,ms,...args)=>{
+          if(ms===120000)window.__testRefresh=fn;
+          return originalInterval(fn,ms,...args);
+        };
         window.open=(url)=>{
           const nonce=new URL(url).searchParams.get("nonce");
-          setTimeout(()=>window.dispatchEvent(new MessageEvent("message",{origin:api,source:window,data:{type:"bussola-pages-auth",nonce,status:"authorized",access_token:"ghu_SYNTHETIC_TEST_ONLY",login:"althp",expires_at:Date.now()+60000}})),0);
+          setTimeout(()=>window.dispatchEvent(new MessageEvent("message",{origin:api,source:window,data:{type:"bussola-pages-auth",nonce,status:"authorized",access_token:"ghu_SYNTHETIC_TEST_ONLY",login:"althp",expires_at:Date.now()+600000}})),0);
           return window;
         };
       },{api});
+      let panelReads=0;
+      let panelMode="ready";
       await context.route("**/*",async route=>{
         const url=route.request().url();
         if(url.startsWith(origin+"/"))return route.continue();
@@ -43,6 +50,10 @@ try {
         const headers={"access-control-allow-origin":origin,"access-control-allow-methods":"GET, POST, OPTIONS","access-control-allow-headers":"authorization, accept","cache-control":"no-store"};
         if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers});
         if(url.includes("/auth/logout"))return route.fulfill({status:200,headers,json:{ok:true}});
+        panelReads++;
+        if(panelMode==="error")return route.fulfill({status:503,headers,json:{error:"unavailable"}});
+        if(panelMode==="stale")return route.fulfill({status:200,headers,json:{state:"stale"}});
+        if(panelMode==="expired")return route.fulfill({status:401,headers,json:{error:"authentication_required"}});
         return route.fulfill({status:200,headers,json:fixture});
       });
       const page=await context.newPage();
@@ -79,6 +90,20 @@ try {
       await page.locator("#career-subtab-companies").click();
       assert.match(await page.locator("#career-subpanel-companies").innerText(),/Empresa fictícia/);
       assert.match(await page.locator("#career-source-state").innerText(),/SEM ACESSO/);await fit();
+      const beforeAuto=panelReads;
+      await page.evaluate(()=>window.__testRefresh());
+      await page.waitForFunction(()=>!document.querySelector("#refresh-button").disabled);
+      assert.equal(panelReads,beforeAuto+1,name+" automatic refresh");
+      for(const mode of ["error","stale"]){
+        panelMode=mode;
+        await page.locator("#refresh-button").click();
+        await page.locator("#dashboard").waitFor({state:"hidden"});
+        assert.match(await page.locator("#message").innerText(),/DADOS INDISPONÍVEIS/);
+        assert.equal(await page.locator("#career-details").innerText(),"");
+        panelMode="ready";
+        await page.locator("#load-button").click();
+        await page.locator("#dashboard").waitFor({state:"visible"});
+      }
       await page.locator("#login-button").click();
       await page.locator("#dashboard").waitFor({state:"hidden"});
       assert.equal(await page.locator("#career-details").innerText(),"");
@@ -87,6 +112,15 @@ try {
       assert.equal(await page.locator("#repo-input").inputValue(),"https://github.com/Althp/PERSONAL-OS");
       assert.equal(await page.locator("#dashboard").isHidden(),true);
       assert.equal(await page.locator("#load-button").isDisabled(),true);
+      assert.match(await page.locator("#login-button").innerText(),/Entrar com GitHub/);
+      await page.locator("#login-button").click();
+      await page.waitForFunction(()=>!document.querySelector("#load-button").disabled);
+      panelMode="ready";
+      await page.locator("#load-button").click();
+      await page.locator("#dashboard").waitFor({state:"visible"});
+      panelMode="expired";
+      await page.locator("#refresh-button").click();
+      await page.locator("#dashboard").waitFor({state:"hidden"});
       assert.match(await page.locator("#login-button").innerText(),/Entrar com GitHub/);
       assert.deepEqual(errors,[]);
       await context.close();

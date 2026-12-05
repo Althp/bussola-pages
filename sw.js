@@ -1,4 +1,4 @@
-const CACHE_NAME = "bussola-pages-shell-v7";
+const CACHE_NAME = "bussola-pages-shell-v8";
 const SHELL_FILES = [
   "./",
   "./index.html",
@@ -29,13 +29,13 @@ self.addEventListener("fetch", (event) => {
   const scope = self.registration.scope;
   if (url.origin !== self.location.origin || !url.href.startsWith(scope)) return;
 
-  if (request.mode === "navigate") {
-    event.respondWith(fetch(request).catch(() => caches.match(new URL("./index.html", scope).href)));
+  if (request.mode === "navigate" && [new URL("./", scope).pathname, new URL("./index.html", scope).pathname].includes(url.pathname)) {
+    event.respondWith(fetch(request, { cache: "no-store" }).catch(() => caches.match(new URL("./index.html", scope).href)));
     return;
   }
 
   const cacheable = SHELL_FILES.some((path) => new URL(path, scope).pathname === url.pathname);
-  if (!cacheable) return;
+  if (!cacheable || url.search) return;
   event.respondWith(caches.match(request).then((cached) => cached || fetch(request).then(async (response) => {
     if (response.ok) (await caches.open(CACHE_NAME)).put(request, response.clone());
     return response;

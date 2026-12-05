@@ -43,7 +43,7 @@ test("PWA tem manifesto instalável e ícones PNG nos tamanhos exigidos", () => 
 
 test("service worker mantém cache limitado ao shell estático e não atende APIs externas", () => {
   const sw=readFileSync(new URL("../sw.js",import.meta.url),"utf8");
-  assert.match(sw,/bussola-pages-shell-v7/);
+  assert.match(sw,/bussola-pages-shell-v8/);
   assert.match(sw,/request\.method !== "GET"/);
   assert.match(sw,/url\.origin !== self\.location\.origin/);
   assert.match(sw,/request\.mode === "navigate"/);
@@ -110,4 +110,22 @@ test("somente o link autorizado é persistido e o zoom acidental é limitado",()
   assert.match(html,/maximum-scale=1, user-scalable=no/);
   assert.match(css,/touch-action:pan-x pan-y/);
   assert.doesNotMatch(app,/sessionStorage\.setItem/);
+});
+
+test("atualização automática só em primeiro plano e falhas ocultam dados anteriores",()=>{
+  const app=readFileSync(new URL("../app.js",import.meta.url),"utf8");
+  assert.match(app,/REFRESH_MS = 120_000/);
+  assert.match(app,/READ_TIMEOUT_MS = 35_000/);
+  assert.match(app,/document\.hidden \|\| pendingRead \|\| !autoEnabled/);
+  assert.match(app,/pendingRead\?\.abort\(\)/);
+  assert.match(app,/DADOS INDISPONÍVEIS/);
+  assert.match(app,/window\.setTimeout\(expireSession/);
+  assert.match(app,/signal:?[\s,\n]/);
+  assert.doesNotMatch(app,/\.innerHTML\s*=/);
+});
+test("cache offline rejeita consultas e navegação fora do shell",()=>{
+  const sw=readFileSync(new URL("../sw.js",import.meta.url),"utf8");
+  assert.match(sw,/!cacheable \|\| url\.search/);
+  assert.match(sw,/request\.mode === "navigate" && \[/);
+  assert.match(sw,/cache: "no-store"/);
 });

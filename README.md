@@ -41,3 +41,11 @@ Requer Node.js 22 ou superior. Execute `npm test` para validar o parser de repos
 ## Preferências locais
 
 Somente a URL canônica do repositório autorizado é salva em `localStorage`, após uma leitura validada. O link é restaurado ao reabrir o app, inclusive após sair; o login continua obrigatório. Tokens e registros privados não são persistidos. Limpar os dados do site remove a preferência. O navegador pode bloquear ou apagar o armazenamento. O viewport limita zoom por gesto onde suportado e campos de toque usam fonte de 16px para evitar zoom automático; Safari e recursos de acessibilidade podem ignorar a restrição.
+
+## V1.1.0 — Estabilidade e segurança
+
+- Atualização automática a cada 120 segundos após a primeira leitura validada, apenas em primeiro plano; uma leitura em andamento não é duplicada pelo temporizador. Retomar a conexão tenta atualizar novamente. O limite por leitura é 35 segundos.
+- Falhas de rede, cache inconsistente ou respostas inválidas ocultam e limpam o painel anterior; o aviso mostra a última hora válida e permite tentar novamente. Expiração do token encerra a sessão local mesmo sem nova leitura. Sair ou ocultar a página cancela requisições em andamento.
+- A área Carreira orienta a conferência da instalação GitHub App quando a fonte privada não é autorizada. Não altera permissões ou registros; a leitura direta depende da autorização real no GitHub.
+- Alvos de toque, áreas seguras em paisagem e preferência por movimento reduzido foram revisados. O link continua sendo a única preferência persistida. O shell PWA v8 recusa consultas em recursos de cache e navegações fora do shell.
+- Homologação: os testes usam dados fictícios. Conferir a versão real do Worker em `https://bussola.projetoalyson.workers.dev/api/version`, login real, permissões de leitura e fontes na aba Sincronização; testar instalação física, suspensão, retomada e zoom no iPhone/Android/tablet. Não considerar CI prova de OAuth real ou implantação do Worker.

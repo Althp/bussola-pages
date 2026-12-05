@@ -15,6 +15,34 @@ let selectedFinanceMonth = "";
 let activeTabId = "tab-overview";
 const activeSubtabs = new Map();
 let requestEpoch = 0;
+let pendingRead = null;
+let autoEnabled = false;
+let lastReadAt = 0;
+let expiryTimer = 0;
+const REFRESH_MS = 120_000;
+const READ_TIMEOUT_MS = 35_000;
+
+function cancelRead() {
+  requestEpoch++;
+  pendingRead?.abort();
+  pendingRead = null;
+}
+function expireSession() {
+  setUnauthenticated("A sessão do GitHub expirou. Entre novamente.");
+  setMessage("A sessão expirou. Entre novamente com GitHub.","error");
+}
+function scheduleExpiry() {
+  window.clearTimeout(expiryTimer);
+  if (!expiresAt || !accessToken) return;
+  expiryTimer = window.setTimeout(expireSession, Math.max(0, expiresAt - Date.now()));
+}
+function retryPanel() {
+  if (!accessToken || document.hidden || pendingRead || !autoEnabled) return;
+  if (expiresAt && Date.now() >= expiresAt) { expireSession(); return; }
+  el("#repo-form").requestSubmit();
+}
+window.setInterval(retryPanel, REFRESH_MS);
+window.addEventListener("online", retryPanel);
 const REPO_STORAGE_KEY = "bussola.repository.v1";
 
 // Only the canonical, allowlisted repository URL may be persisted.
@@ -78,8 +106,13 @@ function setUnauthenticated(message = "Sessão encerrada.") {
   accessToken = "";
   login = "";
   expiresAt = 0;
-  requestEpoch++;
+  cancelRead();
+  autoEnabled = false;
+  lastReadAt = 0;
+  window.clearTimeout(expiryTimer);
+  expiryTimer = 0;
   activeSubtabs.clear();
+  activeTabId = "tab-overview";
   selectedFinanceMonth = "";
   stopPopupWatch();
   el("#login-button").textContent = "Entrar com GitHub";
@@ -438,6 +471,15 @@ function renderCareer(data, meta) {
   const check = meta.source_checks?.carreira?.state;
   el("#career-source-state").textContent = check === "head_matched" ? "FONTE CONFERIDA" : check === "not_authorized" ? "FONTE SEM ACESSO" : "RESUMO DO CACHE";
   if (check === "not_authorized") target.append(notice("Exibindo o resumo do cache central. A sessão atual não conseguiu conferir a fonte privada de carreira. Os dados não foram revalidados diretamente. Confira os repositórios selecionados na instalação da App BussolaAlyson no GitHub, sem ampliar a permissão de escrita. Depois, encerre a sessão e entre novamente.", "warning"));
+  if (check === "not_authorized") {
+    const guide = document.createElement("a");
+    guide.href = "https://github.com/settings/installations";
+    guide.target = "_blank";
+    guide.rel = "noopener noreferrer";
+    guide.textContent = "Conferir instalações de aplicativos no GitHub";
+    guide.className = "button secondary";
+    target.append(guide);
+  }
   else if (check === "head_changed") target.append(notice("A fonte de carreira mudou desde o último registro central. O resumo abaixo pode estar desatualizado.", "warning"));
   else if (check !== "head_matched") target.append(notice("Não foi possível revalidar a fonte de carreira nesta leitura. Os dados abaixo vêm do cache central.", "warning"));
   const sections = createSubtabs(target,"career",[["summary","Resumo"],["companies","Empresas"],["applications","Candidaturas"],["saved","Oportunidades"],["documents","Documentos"]]);
@@ -499,7 +541,7 @@ function renderSync(meta,data) {
     ["Carreira",states[meta.source_checks?.carreira?.state]||"Não verificada",`${data.career?.active??"—"} oportunidades ativas`],
   ];
   for(const [name,status,detail] of rows){const row=document.createElement("div");row.className="sync-row";const title=document.createElement("strong");title.textContent=name;const value=document.createElement("span");value.textContent=`${status} · ${detail}`;row.append(title,value);target.append(row);}
-  const read=document.createElement("p");read.className="muted";read.textContent=`Última leitura: ${meta.checked_at?new Intl.DateTimeFormat("pt-BR",{dateStyle:"short",timeStyle:"short"}).format(new Date(meta.checked_at)):"não informada"}. Atualize o painel para consultar as fontes novamente.`;target.append(read);
+  const read=document.createElement("p");read.className="muted";read.textContent=`Última leitura: ${meta.checked_at?new Intl.DateTimeFormat("pt-BR",{dateStyle:"short",timeStyle:"short"}).format(new Date(meta.checked_at)):"não informada"}. Atualização automática a cada 2 minutos em primeiro plano. Você também pode atualizar manualmente.`;target.append(read);
 }
 
 function renderPanel(payload, repository) {
@@ -593,6 +635,8 @@ function beginLogin() {
     accessToken = message.access_token;
     login = message.login;
     expiresAt = Number(message.expires_at) || 0;
+    if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) { expireSession(); return; }
+    scheduleExpiry();
     el("#login-button").textContent = "Sair de " + login;
     el("#load-button").disabled = false;
     el("#device-box").hidden = true;
@@ -621,12 +665,13 @@ function beginLogin() {
   }, 15 * 60 * 1000);
 }
 
-async function apiGet(path) {
+async function apiGet(path, signal) {
   const response = await fetch(API + path, {
     method: "GET",
     headers: { Accept: "application/json", Authorization: "Bearer " + accessToken },
     cache: "no-store",
-    credentials: "omit"
+    credentials: "omit",
+    signal
   });
   const body = await response.json().catch(() => ({}));
   return { response, body };
@@ -634,7 +679,9 @@ async function apiGet(path) {
 
 async function logout() {
   const token = accessToken;
-  requestEpoch++;
+  cancelRead();
+  autoEnabled = false;
+  window.clearTimeout(expiryTimer);
   accessToken = "";
   clearDashboard();
   el("#login-button").disabled = true;
@@ -694,7 +741,12 @@ el("#repo-form").addEventListener("submit", async (event) => {
   try { repository = normalizePanelRepository(el("#repo-input").value); }
   catch (error) { setMessage(error.message, "error"); return; }
 
-  const epoch = ++requestEpoch;
+  if (document.hidden) return;
+  cancelRead();
+  const epoch = requestEpoch;
+  const controller = new AbortController();
+  pendingRead = controller;
+  const timeout = window.setTimeout(() => controller.abort(), READ_TIMEOUT_MS);
   const sessionToken = accessToken;
   el("#load-button").disabled = true;
   el("#refresh-button").disabled = true;
@@ -709,7 +761,7 @@ el("#repo-form").addEventListener("submit", async (event) => {
     }
     const query = new URLSearchParams({ repository });
     if(selectedFinanceMonth)query.set("month",selectedFinanceMonth);
-    const { response, body } = await apiGet("/panel?" + query);
+    const { response, body } = await apiGet("/panel?" + query, controller.signal);
     if (epoch !== requestEpoch || accessToken !== sessionToken || document.hidden) return;
     if (response.status === 401) {
       setUnauthenticated("A sessão do GitHub expirou. Entre novamente.");
@@ -723,11 +775,23 @@ el("#repo-form").addEventListener("submit", async (event) => {
     }
     renderPanel(body, repository);
     rememberRepository(repository);
-    setMessage("Leitura concluída. Nenhum arquivo foi alterado.", "success");
+    lastReadAt = Date.now();
+    autoEnabled = true;
+    setMessage("Leitura conferida. Atualização automática a cada 2 minutos.", "success");
   } catch (error) {
-    if (epoch === requestEpoch) setMessage(error.message || "Não foi possível carregar o painel.", "error");
+    if (epoch === requestEpoch && accessToken === sessionToken && !document.hidden) {
+      const priorTab = activeTabId;
+      clearDashboard();
+      activeTabId = priorTab;
+      el(".connection-card").hidden = false;
+      const reason = controller.signal.aborted ? "Tempo limite da conexão." : error.message || "Falha de conexão.";
+      const last = lastReadAt ? " Última leitura válida: " + new Date(lastReadAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}) + "." : "";
+      setMessage("DADOS INDISPONÍVEIS — painel anterior ocultado. " + reason + last + " Tente carregar novamente.", "error");
+    }
   } finally {
+    window.clearTimeout(timeout);
     if (epoch === requestEpoch) {
+      pendingRead = null;
       el("#load-button").disabled = !accessToken;
       el("#refresh-button").disabled = !accessToken;
       el("#refresh-button").textContent = "Atualizar painel";
@@ -737,19 +801,23 @@ el("#repo-form").addEventListener("submit", async (event) => {
 
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
-    requestEpoch++;
+    cancelRead();
+    const priorTab = activeTabId;
     clearDashboard();
-    if (accessToken) setMessage("Painel ocultado enquanto esta aba está em segundo plano.");
-  } else if (accessToken && el("#repo-input").value.trim()) {
-    el("#repo-form").requestSubmit();
+    activeTabId = priorTab;
+    el(".connection-card").hidden = false;
+    if (accessToken) {
+      el("#load-button").disabled = false;
+      setMessage("Painel ocultado enquanto esta aba está em segundo plano.");
+    }
+  } else if (accessToken && expiresAt && Date.now() >= expiresAt) {
+    expireSession();
+  } else {
+    retryPanel();
   }
 });
 
 window.addEventListener("pagehide", () => {
-  requestEpoch++;
-  activeSubtabs.clear();
-  accessToken = "";
-  login = "";
-  expiresAt = 0;
-  clearDashboard();
+  setUnauthenticated("Sessão local encerrada. Entre novamente.");
+  setMessage("");
 });

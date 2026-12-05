@@ -153,3 +153,9 @@ td.numeric-cell{white-space:nowrap;overflow-wrap:normal;font-variant-numeric:tab
 /* Reduce accidental touch zoom without disabling normal scrolling. */
 html{touch-action:pan-x pan-y}
 @media(pointer:coarse){input,select,textarea,.table-filters input,.table-filters select,.finance-heading-tools select{font-size:16px}}
+
+/* Touch targets and safe areas in portrait/landscape, preserving the compact header. */
+@media(pointer:coarse){.button,.area-tab,.subtab{min-height:44px}.area-tab:focus-visible,.button:focus-visible{outline:2px solid var(--green);outline-offset:2px}}
+@media(max-width:900px) and (orientation:landscape){body.dashboard-ready{padding-bottom:calc(74px + env(safe-area-inset-bottom))}.dashboard-ready .shell{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:0.01ms!important;transition-duration:0.01ms!important}}
+.message.error{overflow-wrap:anywhere;font-weight:600}
