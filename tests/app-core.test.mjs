@@ -180,3 +180,11 @@ test("financial date ranges, card utilization and calendar do not invent values"
  const rows=financeCalendar({month:"2099-01",invoices:[{month:"2099-02",due:"2099-02-01"}],closure:{pending:[{date:"2098-12-31",due:"2099-01-01",status:"previsto_hoje"}],latest_status:"em andamento",latest_date:"2099-01-01"}});
  assert.equal(rows.length,2);assert.equal(rows[1].date,"2099-01-02");
 });
+
+test("account registry coverage includes unobserved accounts and never infers from balances",async()=>{
+ const {accountRegistryView}=await import("../src/app-core.js");
+ const records=[{account:"A",initial_amount:0.01,observed_amount:null},{account:"B",initial_amount:0,observed_amount:null},{account:"C",initial_amount:10,observed_amount:0}];
+ assert.deepEqual(accountRegistryView({account_registry:{state:"ready",registered_count:3,accounts:records}}),{complete:true,accounts:records});
+ assert.equal(accountRegistryView({balances:[{account:"C",amount:0}]}).complete,false);
+ assert.equal(accountRegistryView({account_registry:{state:"ready",registered_count:4,accounts:records}}).complete,false);
+});

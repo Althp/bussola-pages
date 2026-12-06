@@ -1,12 +1,21 @@
 {
-  "backend": "0.2.6",
+  "backend": "0.2.7",
   "date": "2026-12-05",
   "notes": [
-    "Área financeira com cartões de contas, histórico de saldos, gráficos e filtros.",
-    "Calendário D+1, vencimentos, compromissos, orçamento e metas.",
-    "Auditoria de qualidade financeira, distinção entre vazio e indisponível, hashes dos CSVs."
+    "Correção da lista completa de contas cadastradas, incluindo contas sem observações de saldo.",
+    "Conferência entre cadastro canônico, manifesto e cache JSON; cobertura e divergências explícitas.",
+    "Saldo inicial, saldo observado e saldo atual tratados separadamente."
   ],
   "previous": [
+    {
+      "version": "1.6.0",
+      "date": "2026-12-05",
+      "notes": [
+        "Área financeira com cartões de contas, histórico de saldos, gráficos e filtros.",
+        "Calendário D+1, vencimentos, compromissos, orçamento e metas.",
+        "Auditoria de qualidade financeira, distinção entre vazio e indisponível, hashes dos CSVs."
+      ]
+    },
     {
       "version": "1.5.0",
       "date": "2026-12-05",

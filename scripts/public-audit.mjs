@@ -13,8 +13,8 @@ const meta=await version.json();
 assert.match(meta.version,/^\d+\.\d+\.\d+$/,"Unexpected worker version response");
 console.log("Worker version:",meta.version);
 const expectedBackend=JSON.parse(await readFile("release-notes.json","utf8")).backend;
-assert.ok(["0.2.4","0.2.5",expectedBackend].includes(meta.version),"Unsupported Worker version");
-const desiredCommit="9883d8f4c5ef4d87b03432a2578c4b9026d0da7c";
+assert.ok(["0.2.4","0.2.5","0.2.6",expectedBackend].includes(meta.version),"Unsupported Worker version");
+const desiredCommit="765aa1b0f067562fe45e78991123c6cb4d18857b";
 let modularVerified=false;
 try{
  const endpoint=worker+"/api/details?area=personal&mode=catalog";
@@ -23,7 +23,7 @@ try{
  await a.body?.cancel();await b.body?.cancel();
  console.log("Modular endpoint anonymous protection:",modularVerified?"PASS":"NOT VERIFIED", "HTTP",a.status,b.status);
 }catch{console.log("Modular endpoint unavailable");}
-const provenance=meta.version===expectedBackend&&meta.commit===desiredCommit&&typeof meta.deployment_id==="string"&&meta.capabilities?.includes("catalog");
+const provenance=meta.version===expectedBackend&&meta.commit===desiredCommit&&typeof meta.deployment_id==="string"&&meta.capabilities?.includes("catalog")&&meta.capabilities?.includes("account_registry");
 console.log("Backend commit:",/^[a-f0-9]{40}$/.test(meta.commit||"")?meta.commit:"not reported");
 console.log("Backend provenance:",provenance?"PASS":"PENDING");
 if(!modularVerified||!provenance)console.log("WARNING: public shell may deploy with legacy fallback; new Worker not homologated");

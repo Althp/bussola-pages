@@ -75,3 +75,6 @@ Na aba Status, a Central de integridade oferece quatro catálogos (16+7+7+10 mó
 
 ## V1.6.0 — Finanças
 Painel financeiro: resultado registrado (não saldo), cartões de contas e cartões de crédito, histórico de observações no mês, gráficos de categorias e fluxo, filtros de datas/contas/moedas, compras/faturas/parcelas filtradas pela competência, compromissos e planejamento pelo catálogo, calendário e qualidade. O Worker 0.2.6 verifica SHA dos CSVs, corrige virada D+1 e fornece estados distintos para vazio/indisponível. Datas recorrentes não são inferidas; limites ausentes não são zero. A comparação continua limitada a três competências por custo de leitura. Os dados não são conciliados com bancos; nenhuma mutação canônica. Fallback para Worker anterior sinaliza ausência de campos novos.
+
+## V1.6.1 — Cadastro completo de contas
+Resumo e Contas usam o cadastro canônico verificado pelo Worker 0.2.7, não a lista de observações. Todas as contas cadastradas são exibidas, incluindo saldo inicial zero e ausência de observação. O saldo atual não é consultado nem inferido. Cache divergente ou indisponível é identificado; observações sem cadastro aparecem separadamente. O histórico é da competência selecionada. O fallback anterior é explicitamente incompleto. Fixtures públicas exclusivamente sintéticas; nenhuma conta real é codificada no frontend.

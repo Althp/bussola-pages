@@ -131,3 +131,9 @@ export function financeCalendar(finance={}){
  }
  return rows.sort((a,b)=>a.date.localeCompare(b.date));
 }
+
+export function accountRegistryView(finance={}){
+ const r=finance.account_registry;
+ const complete=r?.state==="ready"&&Array.isArray(r.accounts)&&Number.isInteger(r.registered_count)&&r.registered_count===r.accounts.length;
+ return {complete,accounts:complete?r.accounts:[]};
+}

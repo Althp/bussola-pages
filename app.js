@@ -1,4 +1,4 @@
-import { normalizePanelRepository, compareVersions, validateReleaseManifest, verifyReleaseFiles, dailyStudy, deriveAlerts, financialSeries, CATALOG_AREAS, catalogState, financeDateFilter, financeCalendar, cardUtilization } from "./src/app-core.js?v=__BUSSOLA_VERSION__";
+import { normalizePanelRepository, compareVersions, validateReleaseManifest, verifyReleaseFiles, dailyStudy, deriveAlerts, financialSeries, CATALOG_AREAS, catalogState, financeDateFilter, financeCalendar, cardUtilization, accountRegistryView } from "./src/app-core.js?v=__BUSSOLA_VERSION__";
 
 const API_ORIGIN = new URL(window.BUSSOLA_CONFIG?.apiOrigin || "https://bussola.projetoalyson.workers.dev").origin;
 const API = API_ORIGIN + "/api";
@@ -626,12 +626,36 @@ function financialCards(rows,fields,empty){
  for(const r of rows){const card=document.createElement("article");card.className="financial-item";const h=document.createElement("h4");h.textContent=String(r.account||r.card||"Registro");card.append(h,detailMetrics(fields.map(([label,read])=>[label,read(r)])));root.append(card);}
  return root;
 }
+
+function financialAccountRegistry(target,finance){
+ const view=accountRegistryView(finance),r=finance.account_registry;
+ if(!view.complete){
+  target.append(notice("Cadastro completo indisponível. Somente observações da competência são exibidas; podem faltar contas. Confira o Worker 0.2.7 e a fonte privada.","warning"));
+  detailBlock(target,"Observações disponíveis",financialCards(finance.balances,[["Saldo observado",a=>money(a.amount,a.currency)],["Data",a=>a.date]],"Nenhuma observação registrada."));
+  return;
+ }
+ detailBlock(target,"Cobertura do cadastro",detailMetrics([["Contas cadastradas",r.registered_count],["Com saldo observado",r.observed_count],["Sem observação",r.without_observation_count],["Cache JSON",r.cache_state==="matched"?"Conferido":r.cache_state==="divergent"?"Divergente":"Indisponível"]]));
+ if(r.cache_state!=="matched")target.append(notice("Cadastro canônico lido; a projeção JSON não foi confirmada.","warning"));
+ target.append(notice("Cadastro atual do HEAD consultado. Observações e histórico da competência "+(r.history_month||finance.month||"—")+". Saldo inicial não é saldo atual; não há consulta bancária em tempo real."));
+ const statuses={observed:"Observação registrada",not_recorded:"Sem observação na competência",unavailable:"Histórico indisponível",ambiguous:"Observações ambíguas"};
+ detailBlock(target,"Todas as contas cadastradas",financialCards(view.accounts,[
+  ["Tipo",a=>a.type],["Moeda",a=>a.currency],["Saldo inicial",a=>money(a.initial_amount,a.currency)],["Referência inicial",a=>a.initial_date],
+  ["Saldo observado",a=>a.observation_state==="observed"?money(a.observed_amount,a.currency):"Não informado"],["Data observada",a=>a.observed_date],
+  ["Horário observado",a=>a.observed_time],["Cobertura",a=>statuses[a.observation_state]||"Não conferido"],
+  ["Observações na competência",a=>a.history_count],["Conciliação declarada",a=>a.reconciliation],["Saldo atual",()=> "Não consultado"]
+ ],"Nenhuma conta cadastrada."));
+ if(Array.isArray(r.orphan_observations)&&r.orphan_observations.length){
+  target.append(notice("Existem observações sem cadastro correspondente; confira os apelidos e moedas na fonte.","warning"));
+  detailBlock(target,"Observações sem cadastro",financialCards(r.orphan_observations,[["Saldo observado",a=>money(a.amount,a.currency)],["Data",a=>a.date]],"Sem divergências."));
+ }
+}
+
 function financialQuality(target,finance){
  const q=finance.quality;
  if(!q){target.append(notice("Auditoria detalhada requer Worker 0.2.6. Dados legados disponíveis.","warning"));return;}
- const names={transactions:"Lançamentos",balances:"Saldos",cards:"Cartões",purchases:"Compras",invoices:"Faturas",installments:"Parcelas",closure:"Fechamentos"};
+ const names={transactions:"Lançamentos",balances:"Saldos",cards:"Cartões",purchases:"Compras",invoices:"Faturas",installments:"Parcelas",closure:"Fechamentos",account_registry:"Cadastro de contas"};
  const statuses={ready:"Verificado",empty:"Sem registros",unavailable:"Indisponível"};
- const codes={duplicate:"ID duplicado",missing_limits:"Limites não informados",empty:"Sem observações",orphan_card:"Cartão não encontrado no cadastro",balance_reference:"Referência de saldo inconsistente",balance_conflict:"Conflito de saldos",amount:"Valor inválido",date:"Data inválida",status:"Estado inválido"};
+ const codes={duplicate:"ID duplicado",missing_limits:"Limites não informados",empty:"Sem observações",orphan_card:"Cartão não encontrado no cadastro",balance_reference:"Referência de saldo inconsistente",balance_conflict:"Conflito de saldos",amount:"Valor inválido",date:"Data inválida",status:"Estado inválido",registry_unavailable:"Cadastro indisponível",registry_format:"Formato do cadastro inválido",registry_duplicate:"Conta/moeda duplicada",registry_record:"Registro de conta inválido",registry_amount:"Saldo inicial inválido",registry_cache_divergent:"Cadastro e cache divergem",registry_cache_unavailable:"Cache do cadastro indisponível",accounts_without_observation:"Contas sem observação na competência",unregistered_observation:"Observação sem cadastro",ambiguous_observation:"Observações ambíguas"};
  detailBlock(target,"Qualidade por seção",detailMetrics(Object.entries(q.states||{}).map(([k,v])=>[names[k]||k,statuses[v]||"Não conferido"])));
  if(Array.isArray(q.issues)&&q.issues.length)detailBlock(target,"Ocorrências de auditoria",detailTable(q.issues,[{label:"Seção",value:r=>names[r.section]||r.section},{label:"Ocorrência",value:r=>codes[r.code]||r.code}]));
  target.append(notice("Integridade de arquivos e projeção não equivale a conciliação bancária. A origem não é alterada."));
@@ -709,7 +733,7 @@ function renderFinance(data,meta) {
   for(const [currency,values] of Object.entries(financialSeries([finance])))detailBlock(sections.summary,"Indicadores · "+currency,chartBars(values,"month",[{key:"income",label:"Receitas"},{key:"expenses",label:"Despesas"},{key:"card_payments",label:"Faturas liquidadas"}],v=>money(v,currency)));
   monthlyComparison(sections.summary,finance);
   financialCharts(sections.summary,finance);
-  detailBlock(sections.summary,"Saldos observados (não saldo em tempo real)",financialCards(finance.balances,[["Valor",r=>money(r.amount,r.currency)],["Referência",r=>r.date]],"Nenhum saldo observado."));
+  financialAccountRegistry(sections.summary,finance);
   financialModule(sections.commitments,"compromissos",finance);
   financialModule(sections.planning,"planejamento",finance);
   financialCalendarPanel(sections.calendar,finance);
@@ -729,7 +753,7 @@ function renderFinance(data,meta) {
   detailBlock(sections.summary, "Dias anteriores pendentes", detailTable(closure?.pending, [
     { label: "Data", value: "date" }, {label:"Prazo D+1",value:"due"}, { label: "Situação", value: r => prettyStatus(r.status) }, { label: "Registro", value: r => prettyStatus(r.recorded) },
   ]));
-  detailBlock(sections.accounts,"Contas · último saldo observado",financialCards(finance.balances,[["Saldo observado",r=>money(r.amount,r.currency)],["Data",r=>r.date],["Horário",r=>r.time]],"Nenhum saldo registrado."));
+  financialAccountRegistry(sections.accounts,finance);
   detailBlock(sections.accounts, "Histórico de saldos na competência", filteredTable(finance.balance_history, [
     { label: "Conta", value: "account" }, { label: "Saldo", value: r => money(r.amount, r.currency) }, { label: "Moeda", value: "currency" }, { label: "Data", value: "date" }, { label: "Horário", value: "time" },
   ],financialEmpty(finance.balance_history),[{label:"conta",value:r=>r.account},{label:"moeda",value:r=>r.currency}],"date"));

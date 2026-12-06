@@ -21,7 +21,7 @@ const release=JSON.parse(await readFile("_site/version.json","utf8"));
 const current=release.version;
 const future="99.0.0";
 const fixture={state:"ready",meta:{version:"TEST",date:"2099-01-01",commit:"00000000",integrity:"central_hashes",source_checks:{carreira:{state:"not_authorized"},ingles:{state:"head_matched"},financas:{state:"head_matched"}}},data:{
-  finance_summary:{state:"ready",month:"2099-01",available_months:["2099-01","2098-12"],counts:{transactions:1},quality:{states:{transactions:"ready",invoices:"empty",balances:"ready"},issues:[]},category_totals:[{currency:"BRL",type:"despesa",category:"Teste",amount:200}],daily_flow:[],balance_history:[{account:"Conta fictícia",amount:1234.56,currency:"BRL",date:"2099-01-01"}],currencies:[{currency:"BRL",income:1234.56,expenses:200,net:1034.56,card_payments:0,unresolved:0}],balances:[{account:"Conta fictícia",amount:1234.56,currency:"BRL"}],transactions:[{date:"2099-01-01",type:"income",category:"Teste",amount:1234.56,currency:"BRL",status:"ok"}],cards:[],purchases:[],invoices:[],installments:[],closure:{pending:[]}},
+  finance_summary:{state:"ready",month:"2099-01",available_months:["2099-01","2098-12"],counts:{transactions:1},account_registry:{state:"ready",cache_state:"matched",registered_count:3,observed_count:1,without_observation_count:2,history_month:"2099-01",orphan_observations:[],accounts:[{account:"Conta fictícia",currency:"BRL",initial_amount:50,initial_date:"2099-01-01",observed_amount:1234.56,observed_date:"2099-01-01",observation_state:"observed",history_count:1},{account:"Conta sem observação A",currency:"BRL",initial_amount:0.01,initial_date:"2099-01-01",observed_amount:null,observation_state:"not_recorded",history_count:0},{account:"Conta sem observação B",currency:"BRL",initial_amount:0,initial_date:"2099-01-01",observed_amount:null,observation_state:"not_recorded",history_count:0}]},quality:{states:{transactions:"ready",invoices:"empty",balances:"ready"},issues:[]},category_totals:[{currency:"BRL",type:"despesa",category:"Teste",amount:200}],daily_flow:[],balance_history:[{account:"Conta fictícia",amount:1234.56,currency:"BRL",date:"2099-01-01"}],currencies:[{currency:"BRL",income:1234.56,expenses:200,net:1034.56,card_payments:0,unresolved:0}],balances:[{account:"Conta fictícia",amount:1234.56,currency:"BRL"}],transactions:[{date:"2099-01-01",type:"income",category:"Teste",amount:1234.56,currency:"BRL",status:"ok"}],cards:[],purchases:[],invoices:[],installments:[],closure:{pending:[]}},
   english:{minutes:15,goal:30},english_history:{state:"ready",sessions:[{date:"2099-01-01",topic:"Teste",minutes:15}],vocabulary:[{expression:"hello",translation:"olá"}]},
   career:{active:1,companies:[{name:"Empresa fictícia",status:"Teste"}]},tasks:{active:1}
 }};
@@ -69,7 +69,7 @@ try {
         if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers});
         if(url.includes("/auth/logout"))return route.fulfill({status:200,headers,json:{ok:true}});
         if(url.includes("/auth/status"))return route.fulfill({status:200,headers,json:{configured:true,authenticated:false}});
-        if(url.includes("/api/version"))return route.fulfill({status:200,headers,json:{version:"0.2.6",commit:"a".repeat(40),deployment_id:"synthetic",capabilities:["catalog","timeline"]}});
+        if(url.includes("/api/version"))return route.fulfill({status:200,headers,json:{version:"0.2.7",commit:"a".repeat(40),deployment_id:"synthetic",capabilities:["catalog","timeline"]}});
         if(url.includes("/details?")&&url.includes("mode=catalog")){
           const q=new URL(url).searchParams,sha="b".repeat(40),head="a".repeat(40);
           if(q.get("module")==="timeline")return route.fulfill({status:200,headers,json:{state:"ready",head,sha,coverage:"partial",events:[{date:"2099-01-01",kind:"teste",title:"Evento fictício"}]}});
@@ -137,6 +137,18 @@ try {
       await page.locator("#tab-finance").click();
       assert.equal(await page.locator(".currency-card").count(),1);
       for(const key of ["accounts","transactions","cards","invoices","installments","commitments","planning","calendar","audit"]){await page.locator("#finance-subtab-"+key).click();assert.equal(await page.locator("#finance-subpanel-"+key).isVisible(),true);await fit();}
+      await page.locator("#finance-subtab-accounts").click();
+      const accountsPanel=page.locator("#finance-subpanel-accounts");
+      assert.equal(await accountsPanel.locator(".financial-item").count(),3);
+      for(const name of ["Conta sem observação A","Conta sem observação B"]){
+        const card=accountsPanel.locator(".financial-item").filter({has:page.getByRole("heading",{name,exact:true})});
+        assert.equal(await card.isVisible(),true);
+        assert.match(await card.innerText(),/Sem observação na competência/);
+        assert.match(await card.innerText(),/Não consultado/);
+        const observed=card.locator(".detail-metric").filter({has:page.getByText("Saldo observado",{exact:true})});
+        assert.match(await observed.innerText(),/Não informado/);
+      }
+      await fit();
       await page.locator("#finance-subtab-transactions").click();
       const transactionsPanel=page.locator("#finance-subpanel-transactions");
       await transactionsPanel.getByRole("searchbox",{name:"Buscar nesta lista"}).fill("Teste");
@@ -206,7 +218,7 @@ try {
       await page.reload();
       await page.locator("#app-about-button").click();
       await page.waitForFunction(()=>document.querySelector("#about-diagnostic").textContent.includes("API acessível"));
-      assert.match(await page.locator("#about-history").innerText(),/V1.6.0/);
+      assert.match(await page.locator("#about-history").innerText(),/V1.6.1/);
       await page.locator("#app-about-close").click();
       assert.equal(await page.locator("#repo-input").inputValue(),"https://github.com/Althp/PERSONAL-OS");
       assert.equal(await page.locator("#dashboard").isHidden(),true);
